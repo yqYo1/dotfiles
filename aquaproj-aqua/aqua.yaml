@@ -38,7 +38,7 @@ packages:
   - name: nodejs/node@v26.14.0
   - name: rhysd/actionlint@v1.7.12
   - name: rhysd/vim-startuptime@v1.3.2
-  - name: rossmacarthur/sheldon@0.8.5
+  - name: rossmacarthur/sheldon@0.8.6
   - name: rust-lang/rust-analyzer@2025-05-26
   - name: sharkdp/bat@v0.27.0
   - name: sharkdp/fd@v10.5.2
