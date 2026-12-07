@@ -1,0 +1,130 @@
+# Update flake.lock inputs, then merge once the pull_request CI passes.
+#
+# The pull request is opened with GITHUB_TOKEN, so its pull_request runs start
+# in the action_required state; the job approves them, waits for the required
+# checks, and merges. A run with no lock change closes the stale automation PR.
+name: update-flake-lock
+
+on:
+  schedule:
+    - cron: "17 3 * * *" # daily 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: update-flake-lock
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Git identity
+        run: |
+          git config user.name "yaYoi"
+          git config user.email "52419113+yqYo1@users.noreply.github.com"
+
+      - name: Update flake lock
+        id: update
+        run: |
+          set -euo pipefail
+          branch=automation/update-flake-lock
+          git fetch origin main
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            git fetch origin "$branch"
+          fi
+          # Rebuild the branch from the current default branch every run, so a
+          # waiting update does not go BEHIND while main advances.
+          git checkout -B "$branch" origin/main
+          nix flake update
+          if git diff --quiet -- flake.lock; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open or update PR, wait for CI, and merge
+        if: steps.update.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch=automation/update-flake-lock
+          git add flake.lock
+          git commit -m "chore(flake): update locked inputs"
+          git push --force-with-lease origin "HEAD:refs/heads/${branch}"
+          pr=$(gh pr list --head "$branch" --json number --jq '.[0].number // empty')
+          if [ -z "$pr" ]; then
+            url=$(gh pr create --head "$branch" --base main \
+              --title "chore(flake): update locked inputs" \
+              --body "Automated update of every input in flake.lock. The workflow approves its own pull_request run and merges once the required checks pass.")
+            pr=${url##*/}
+          fi
+
+          head=$(git rev-parse HEAD)
+          state=""
+          approved=""
+          for _ in $(seq 1 240); do
+            runs=$(gh run list --workflow home-manager-ci --branch "$branch" \
+              --event pull_request --limit 20 \
+              --json databaseId,headSha,status,conclusion)
+            selected=$(printf '%s' "$runs" | jq -c --arg sha "$head" \
+              '[.[] | select(.headSha == $sha)] | sort_by(.databaseId) | last // null')
+            if [ "$selected" = "null" ]; then
+              sleep 5
+              continue
+            fi
+            run_id=$(printf '%s' "$selected" | jq -r .databaseId)
+            status=$(printf '%s' "$selected" | jq -r .status)
+            conclusion=$(printf '%s' "$selected" | jq -r .conclusion)
+            if [ "$conclusion" = "action_required" ]; then
+              if [ "$approved" != "$run_id" ]; then
+                echo "approving run ${run_id}"
+                gh api --method POST \
+                  "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/approve" >/dev/null
+                approved="$run_id"
+              fi
+              sleep 5
+              continue
+            fi
+            if [ "$status" = "completed" ]; then
+              state="$conclusion"
+              break
+            fi
+            sleep 10
+          done
+          if [ "${state:-}" != "success" ]; then
+            echo "CI failed; leaving PR #${pr} open" >&2
+            exit 1
+          fi
+          gh pr merge "$pr" --squash --delete-branch
+
+      - name: Close the stale automation PR when the lock is current
+        if: steps.update.outputs.changed != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch=automation/update-flake-lock
+          pr=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$pr" ]; then
+            gh pr close "$pr" --delete-branch \
+              --comment "flake.lock is current; closing the stale automation PR."
+          else
+            git push origin --delete "$branch" 2>/dev/null || true
+          fi
