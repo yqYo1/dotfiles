@@ -113,6 +113,27 @@
           ];
         };
 
+      mkBroker =
+        system:
+        let
+          pkgs = mkPkgs system;
+        in
+        pkgs.rustPlatform.buildRustPackage {
+          pname = "dsh-token-broker";
+          version = "0.1.0";
+          src = lib.cleanSourceWith {
+            src = ./broker;
+            filter = path: _type: baseNameOf path != "target";
+          };
+          cargoLock.lockFile = ./broker/Cargo.lock;
+          doCheck = true;
+          meta = {
+            description = "Mint DSH browser cookies behind Traefik without exposing the launch token";
+            license = lib.licenses.mit;
+            mainProgram = "dsh-token-broker";
+          };
+        };
+
       mkHomeConfiguration =
         system:
         home-manager.lib.homeManagerConfiguration {
@@ -130,6 +151,9 @@
             # nix/apps/agent-skills.nix reads the agent-skills library and the skill
             # catalog sources (all flake inputs) from this.
             inputs = inputs;
+            # The DSH broker is built by this flake; hand the derivation to the
+            # Home Manager module so its systemd unit uses the same artifact.
+            dshTokenBroker = mkBroker system;
           };
         };
     in
@@ -161,6 +185,9 @@
             };
         in
         {
+          packages.dsh-token-broker = mkBroker system;
+          checks.dsh-token-broker = mkBroker system;
+
           apps = rec {
             switch = mkHmApp "switch" "switch -b backup --flake .#${hmAttr}";
             build = mkHmApp "build" "build --flake .#${hmAttr}";

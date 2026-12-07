@@ -1,0 +1,9 @@
+[package]
+name = "dsh-token-broker"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+subtle = "2.6"
+tiny_http = { version = "0.12", default-features = false }
+ureq = { version = "2.12", default-features = false }
