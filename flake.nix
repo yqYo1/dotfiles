@@ -18,7 +18,10 @@
   };
 
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
+    # Same specification as dsh-nix: the channel tarball, not a Git checkout,
+    # so both flakes resolve nixpkgs to the same store path. Keep this in sync
+    # with dsh-nix rather than following it.
+    nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst";
     aicommit2.url = "github:tak-bro/aicommit2";
     catppuccin.url = "github:catppuccin/nix";
     flake-parts.url = "github:hercules-ci/flake-parts";
