@@ -4,27 +4,48 @@
 //! here; every other request goes straight to DSH. When the browser has no DSH
 //! cookie, the broker exchanges the launch token for the cookie and relays the
 //! 303 and `Set-Cookie` response. The token never reaches the browser.
+//!
+//! Safety properties:
+//!
+//! - requests are handled concurrently on a Tokio runtime, so one slow
+//!   upstream call cannot block other browsers;
+//! - every upstream call has a connect and a total timeout, and failures map
+//!   to 502/504 instead of a dropped connection;
+//! - any `Cookie` header is validated as-is; the broker does not depend on
+//!   DSH's cookie name;
+//! - `Secure` is added by inspecting the `Secure` attribute, not by searching
+//!   the whole header value;
+//! - the shared secret is compared through SHA-256 digests in constant time.
 
-use std::collections::HashSet;
 use std::env;
-use std::fs;
-use std::io::Read;
-use std::net::{IpAddr, SocketAddr};
-use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
 
+use axum::body::Body;
+use axum::extract::State;
+use axum::http::header::{self, HeaderMap, HeaderName, HeaderValue};
+use axum::http::{Request, Response, StatusCode};
+use axum::routing::get;
+use axum::Router;
+use reqwest::Url;
+use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
-use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
+use tokio::net::TcpListener;
 
-const DEFAULT_MAX_BODY: usize = 16 * 1024 * 1024;
+const DEFAULT_MAX_BODY: usize = 1024 * 1024;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+const SECRET_HEADER: &str = "x-dsh-token-broker";
 
 struct Config {
     token_file: PathBuf,
-    upstream: String,
-    public_host: String,
+    upstream: Url,
+    public_host: HeaderValue,
     bind: SocketAddr,
     add_secure: bool,
-    secret: Vec<u8>,
+    secret_digest: [u8; 32],
     max_body: usize,
 }
 
@@ -34,12 +55,16 @@ impl Config {
             let home = env::var("HOME").unwrap_or_else(|_| ".".to_string());
             format!("{home}/.dsh/web-token")
         });
-        let upstream = env::var("DSH_UPSTREAM")
-            .unwrap_or_else(|_| "http://127.0.0.1:3080".to_string())
-            .trim_end_matches('/')
-            .to_string();
-        if !upstream.starts_with("http://") {
+
+        let upstream =
+            env::var("DSH_UPSTREAM").unwrap_or_else(|_| "http://127.0.0.1:3080".to_string());
+        let upstream =
+            Url::parse(&upstream).map_err(|error| format!("DSH_UPSTREAM is not a URL: {error}"))?;
+        if upstream.scheme() != "http" {
             return Err("DSH_UPSTREAM must be an http:// URL; the broker does not link TLS".into());
+        }
+        if upstream.host_str().is_none() {
+            return Err("DSH_UPSTREAM must include a host".into());
         }
 
         let public_host = env::var("DSH_PUBLIC_HOST")
@@ -47,9 +72,14 @@ impl Config {
         if public_host.is_empty() {
             return Err("DSH_PUBLIC_HOST must not be empty".into());
         }
+        if public_host.chars().any(char::is_whitespace) {
+            return Err("DSH_PUBLIC_HOST must not contain whitespace".into());
+        }
+        let public_host = HeaderValue::from_str(&public_host)
+            .map_err(|_| "DSH_PUBLIC_HOST is not a valid header value".to_string())?;
 
         let host = env::var("DSH_BROKER_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
-        let host: IpAddr = host
+        let host: std::net::IpAddr = host
             .parse()
             .map_err(|_| format!("DSH_BROKER_HOST is not an IP address: {host}"))?;
         let port: u16 = env::var("DSH_BROKER_PORT")
@@ -79,233 +109,610 @@ impl Config {
             public_host,
             bind: SocketAddr::new(host, port),
             add_secure,
-            secret: secret.into_bytes(),
+            secret_digest: digest(secret.as_bytes()),
             max_body,
         })
     }
 }
 
+struct App {
+    config: Config,
+    client: reqwest::Client,
+}
+
 struct Upstream {
-    status: u16,
-    headers: Vec<(String, String)>,
+    status: StatusCode,
+    headers: Vec<(HeaderName, HeaderValue)>,
     body: Vec<u8>,
 }
 
-fn read_token(path: &Path) -> Result<String, String> {
-    let token = fs::read_to_string(path)
-        .map_err(|error| format!("cannot read {}: {error}", path.display()))?
-        .trim()
-        .to_string();
-    if token.is_empty() {
-        return Err(format!("{} is empty", path.display()));
-    }
-    if !token
-        .bytes()
-        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~'))
-    {
-        return Err(format!("{} contains an invalid token", path.display()));
-    }
-    Ok(token)
+enum FetchError {
+    Timeout,
+    Upstream(String),
+    TooLarge,
 }
 
-fn fetch(config: &Config, path: &str, cookie: Option<&str>) -> Result<Upstream, String> {
-    let agent = ureq::AgentBuilder::new().redirects(0).build();
-    let mut request = agent
-        .get(&format!("{}{}", config.upstream, path))
-        .set("Host", &config.public_host);
-    if let Some(cookie) = cookie {
-        request = request.set("Cookie", cookie);
-    }
-
-    match request.call() {
-        Ok(response) => collect(response, config.max_body),
-        Err(ureq::Error::Status(status, response)) => {
-            collect_with_status(response, status, config.max_body)
-        }
-        Err(error) => Err(format!("upstream request failed: {error}")),
-    }
-}
-
-fn collect(response: ureq::Response, max_body: usize) -> Result<Upstream, String> {
-    let status = response.status();
-    collect_with_status(response, status, max_body)
-}
-
-fn collect_with_status(
-    response: ureq::Response,
-    status: u16,
-    max_body: usize,
-) -> Result<Upstream, String> {
-    let mut headers = Vec::new();
-    let mut seen = HashSet::new();
-    for name in response.headers_names() {
-        if !seen.insert(name.clone()) {
-            continue;
-        }
-        for value in response.all(&name) {
-            headers.push((name.clone(), value.to_string()));
-        }
-    }
-    let mut body = Vec::new();
-    response
-        .into_reader()
-        .take(max_body as u64)
-        .read_to_end(&mut body)
-        .map_err(|error| format!("cannot read upstream body: {error}"))?;
-    Ok(Upstream {
-        status,
-        headers,
-        body,
-    })
-}
-
-fn header_value(request: &Request, name: &'static str) -> Option<String> {
-    request
-        .headers()
-        .iter()
-        .find(|header| header.field.equiv(name))
-        .map(|header| header.value.as_str().to_string())
-}
-
-fn secret_matches(provided: &str, expected: &[u8]) -> bool {
-    provided.as_bytes().ct_eq(expected).into()
-}
-
-fn add_secure(value: &str, enabled: bool) -> String {
-    if enabled && !value.to_ascii_lowercase().contains("secure") {
-        format!("{value}; Secure")
-    } else {
-        value.to_string()
-    }
-}
-
-fn route_path(url: &str) -> Option<&str> {
-    let path = url.split('?').next().unwrap_or("/");
-    matches!(path, "/" | "/index.html").then_some(path)
-}
-
-fn handle(request: Request, config: &Config) -> Result<(), String> {
-    if *request.method() != Method::Get {
-        let _ = request.respond(Response::empty(StatusCode(405)));
-        return Ok(());
-    }
-    if route_path(request.url()).is_none() {
-        let _ = request.respond(Response::empty(StatusCode(404)));
-        return Ok(());
-    }
-
-    let provided = header_value(&request, "X-DSH-Token-Broker").unwrap_or_default();
-    if !secret_matches(&provided, &config.secret) {
-        let _ = request.respond(Response::empty(StatusCode(403)));
-        return Ok(());
-    }
-
-    let cookie = header_value(&request, "Cookie");
-    if let Some(cookie) = cookie.as_deref() {
-        if cookie.contains("dsh-auth-") {
-            if let Ok(upstream) = fetch(config, "/", Some(cookie)) {
-                if upstream.status != 401 {
-                    return relay(request, upstream, config);
-                }
+impl FetchError {
+    fn response(&self) -> Response<Body> {
+        match self {
+            FetchError::Timeout => {
+                eprintln!("dsh-token-broker: upstream timed out");
+                text(StatusCode::GATEWAY_TIMEOUT, "upstream timed out")
+            }
+            FetchError::Upstream(message) => {
+                eprintln!("dsh-token-broker: upstream failed: {message}");
+                text(StatusCode::BAD_GATEWAY, "upstream unavailable")
+            }
+            FetchError::TooLarge => {
+                eprintln!("dsh-token-broker: upstream body exceeds the limit");
+                text(StatusCode::BAD_GATEWAY, "upstream response too large")
             }
         }
     }
-
-    let token = match read_token(&config.token_file) {
-        Ok(token) => token,
-        Err(error) => {
-            eprintln!("token unavailable: {error}");
-            let _ = request.respond(Response::empty(StatusCode(503)));
-            return Ok(());
-        }
-    };
-    let response = fetch(config, &format!("/?token={token}"), None)
-        .map_err(|error| format!("token exchange failed: {error}"))?;
-    relay(request, response, config)
 }
 
-fn relay(request: Request, upstream: Upstream, config: &Config) -> Result<(), String> {
-    let mut response = Response::from_data(upstream.body).with_status_code(StatusCode(upstream.status));
+impl App {
+    async fn fetch(&self, path: &str, cookie: Option<&str>) -> Result<Upstream, FetchError> {
+        let url = format!(
+            "{}{}",
+            self.config.upstream.as_str().trim_end_matches('/'),
+            path
+        );
+        let mut request = self
+            .client
+            .get(url)
+            .header(header::HOST, self.config.public_host.clone());
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
 
+        let mut response = request.send().await.map_err(|error| {
+            if error.is_timeout() {
+                FetchError::Timeout
+            } else {
+                FetchError::Upstream(error.to_string())
+            }
+        })?;
+
+        let status = response.status();
+        let headers = response
+            .headers()
+            .iter()
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|error| {
+            if error.is_timeout() {
+                FetchError::Timeout
+            } else {
+                FetchError::Upstream(error.to_string())
+            }
+        })? {
+            if body.len() + chunk.len() > self.config.max_body {
+                return Err(FetchError::TooLarge);
+            }
+            body.extend_from_slice(&chunk);
+        }
+
+        Ok(Upstream {
+            status,
+            headers,
+            body,
+        })
+    }
+}
+
+fn http_client() -> Result<reqwest::Client, reqwest::Error> {
+    reqwest::Client::builder()
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(REQUEST_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+}
+
+fn digest(value: &[u8]) -> [u8; 32] {
+    Sha256::digest(value).into()
+}
+
+fn secret_matches(headers: &HeaderMap, expected: &[u8; 32]) -> bool {
+    let Some(provided) = headers.get(SECRET_HEADER) else {
+        return false;
+    };
+    let Ok(provided) = provided.to_str() else {
+        return false;
+    };
+    let provided = digest(provided.as_bytes());
+    provided.as_slice().ct_eq(expected.as_slice()).into()
+}
+
+fn valid_token(token: &str) -> bool {
+    !token.is_empty()
+        && token
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~'))
+}
+
+fn has_secure_attribute(value: &str) -> bool {
+    value
+        .split(';')
+        .any(|part| part.trim().eq_ignore_ascii_case("secure"))
+}
+
+fn with_secure(value: HeaderValue, enabled: bool) -> HeaderValue {
+    if !enabled {
+        return value;
+    }
+    let Ok(text) = value.to_str() else {
+        return value;
+    };
+    if has_secure_attribute(text) {
+        return value;
+    }
+    HeaderValue::from_str(&format!("{text}; Secure")).unwrap_or(value)
+}
+
+fn is_hop_by_hop(name: &HeaderName) -> bool {
+    matches!(
+        name.as_str(),
+        "connection"
+            | "keep-alive"
+            | "proxy-authenticate"
+            | "proxy-authorization"
+            | "te"
+            | "trailer"
+            | "transfer-encoding"
+            | "upgrade"
+            | "content-length"
+    )
+}
+
+fn text(status: StatusCode, message: &'static str) -> Response<Body> {
+    Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+        .body(Body::from(message))
+        .expect("static response is valid")
+}
+
+fn relay(upstream: Upstream, add_secure: bool) -> Response<Body> {
+    let mut builder = Response::builder().status(upstream.status);
     for (name, value) in upstream.headers {
-        let lower = name.to_ascii_lowercase();
-        if matches!(
-            lower.as_str(),
-            "content-length" | "transfer-encoding" | "connection"
-        ) {
+        if is_hop_by_hop(&name) {
             continue;
         }
-        let value = if lower == "set-cookie" {
-            add_secure(&value, config.add_secure)
+        let value = if name == header::SET_COOKIE {
+            with_secure(value, add_secure)
         } else {
             value
         };
-        if let Ok(header) = Header::from_bytes(name.as_bytes(), value.as_bytes()) {
-            response.add_header(header);
+        builder = builder.header(name, value);
+    }
+    builder
+        .body(Body::from(upstream.body))
+        .unwrap_or_else(|error| {
+            eprintln!("dsh-token-broker: cannot build response: {error}");
+            text(StatusCode::INTERNAL_SERVER_ERROR, "invalid upstream response")
+        })
+}
+
+async fn index(State(app): State<Arc<App>>, request: Request<Body>) -> Response<Body> {
+    if !secret_matches(request.headers(), &app.config.secret_digest) {
+        return text(StatusCode::FORBIDDEN, "forbidden");
+    }
+
+    let cookie = request
+        .headers()
+        .get(header::COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+
+    // Any cookie is validated as-is. Depending on a cookie name would turn a
+    // rename upstream into an endless 303 loop.
+    if let Some(cookie) = cookie.as_deref() {
+        match app.fetch("/", Some(cookie)).await {
+            Ok(upstream) if upstream.status != StatusCode::UNAUTHORIZED => {
+                return relay(upstream, app.config.add_secure);
+            }
+            Ok(_) => {}
+            Err(error) => return error.response(),
         }
     }
 
-    request
-        .respond(response)
-        .map_err(|error| format!("cannot send response: {error}"))
+    let token = match tokio::fs::read_to_string(&app.config.token_file).await {
+        Ok(token) => token.trim().to_string(),
+        Err(error) => {
+            eprintln!(
+                "dsh-token-broker: cannot read {}: {error}",
+                app.config.token_file.display()
+            );
+            return text(StatusCode::SERVICE_UNAVAILABLE, "token unavailable");
+        }
+    };
+    if !valid_token(&token) {
+        eprintln!(
+            "dsh-token-broker: {} contains an invalid token",
+            app.config.token_file.display()
+        );
+        return text(StatusCode::SERVICE_UNAVAILABLE, "token unavailable");
+    }
+
+    match app.fetch(&format!("/?token={token}"), None).await {
+        Ok(upstream) => relay(upstream, app.config.add_secure),
+        Err(error) => error.response(),
+    }
 }
 
-fn main() -> ExitCode {
+async fn not_found() -> Response<Body> {
+    text(StatusCode::NOT_FOUND, "not found")
+}
+
+fn router(app: Arc<App>) -> Router {
+    Router::new()
+        .route("/", get(index))
+        .route("/index.html", get(index))
+        .fallback(not_found)
+        .with_state(app)
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(error) => {
+                eprintln!("dsh-token-broker: cannot install the SIGTERM handler: {error}");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+}
+
+#[tokio::main]
+async fn main() -> std::process::ExitCode {
     let config = match Config::from_env() {
         Ok(config) => config,
         Err(error) => {
             eprintln!("dsh-token-broker: {error}");
-            return ExitCode::FAILURE;
+            return std::process::ExitCode::FAILURE;
         }
     };
 
-    let server = match Server::http(config.bind) {
-        Ok(server) => server,
+    let client = match http_client() {
+        Ok(client) => client,
         Err(error) => {
-            eprintln!("dsh-token-broker: cannot bind {}: {error}", config.bind);
-            return ExitCode::FAILURE;
+            eprintln!("dsh-token-broker: cannot build the HTTP client: {error}");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+
+    let bind = config.bind;
+    let upstream = config.upstream.clone();
+    let public_host = config.public_host.to_str().unwrap_or_default().to_string();
+    let app = Arc::new(App { config, client });
+
+    let listener = match TcpListener::bind(bind).await {
+        Ok(listener) => listener,
+        Err(error) => {
+            eprintln!("dsh-token-broker: cannot bind {bind}: {error}");
+            return std::process::ExitCode::FAILURE;
         }
     };
     eprintln!(
-        "dsh-token-broker: listening on {} (upstream {}, public host {})",
-        config.bind, config.upstream, config.public_host
+        "dsh-token-broker: listening on {bind} (upstream {upstream}, public host {public_host})"
     );
 
-    for request in server.incoming_requests() {
-        if let Err(error) = handle(request, &config) {
-            eprintln!("dsh-token-broker: {error}");
-        }
+    if let Err(error) = axum::serve(listener, router(app))
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+    {
+        eprintln!("dsh-token-broker: server error: {error}");
+        return std::process::ExitCode::FAILURE;
     }
-    ExitCode::SUCCESS
+
+    std::process::ExitCode::SUCCESS
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{add_secure, route_path, secret_matches};
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn secure_attribute_is_detected_by_attribute() {
+        assert!(has_secure_attribute("a=1; Path=/; Secure"));
+        assert!(has_secure_attribute("a=1; secure"));
+        assert!(!has_secure_attribute("a=securevalue; Path=/"));
+        assert!(!has_secure_attribute("a=1; Path=/secure"));
+    }
+
+    #[test]
+    fn secure_is_appended_once() {
+        let value = HeaderValue::from_static("a=1; Path=/");
+        assert_eq!(
+            with_secure(value, true).to_str().unwrap(),
+            "a=1; Path=/; Secure"
+        );
+
+        let value = HeaderValue::from_static("a=securevalue; Path=/");
+        assert_eq!(
+            with_secure(value, true).to_str().unwrap(),
+            "a=securevalue; Path=/; Secure"
+        );
+
+        let value = HeaderValue::from_static("a=1; Secure");
+        assert_eq!(with_secure(value, true).to_str().unwrap(), "a=1; Secure");
+
+        let value = HeaderValue::from_static("a=1");
+        assert_eq!(with_secure(value, false).to_str().unwrap(), "a=1");
+    }
 
     #[test]
     fn secret_comparison_is_exact() {
-        assert!(secret_matches("abc", b"abc"));
-        assert!(!secret_matches("abc", b"abd"));
-        assert!(!secret_matches("", b"abc"));
-        assert!(!secret_matches("abc", b"abc "));
+        let expected = digest(b"abc");
+        let mut headers = HeaderMap::new();
+        headers.insert(SECRET_HEADER, HeaderValue::from_static("abc"));
+        assert!(secret_matches(&headers, &expected));
+
+        headers.insert(SECRET_HEADER, HeaderValue::from_static("abd"));
+        assert!(!secret_matches(&headers, &expected));
+
+        headers.insert(SECRET_HEADER, HeaderValue::from_static("abcd"));
+        assert!(!secret_matches(&headers, &expected));
+
+        assert!(!secret_matches(&HeaderMap::new(), &expected));
     }
 
     #[test]
-    fn secure_is_added_once() {
-        assert_eq!(add_secure("a=1; Path=/", true), "a=1; Path=/; Secure");
-        assert_eq!(
-            add_secure("a=1; Path=/; Secure", true),
-            "a=1; Path=/; Secure"
+    fn hop_by_hop_headers_are_filtered() {
+        assert!(is_hop_by_hop(&HeaderName::from_static("connection")));
+        assert!(is_hop_by_hop(&HeaderName::from_static("content-length")));
+        assert!(!is_hop_by_hop(&HeaderName::from_static("set-cookie")));
+    }
+
+    fn config(upstream: SocketAddr, token_file: PathBuf, max_body: usize) -> Config {
+        Config {
+            token_file,
+            upstream: Url::parse(&format!("http://{upstream}")).unwrap(),
+            public_host: HeaderValue::from_static("dsh.example.com"),
+            bind: "127.0.0.1:0".parse().unwrap(),
+            add_secure: true,
+            secret_digest: digest(b"secret"),
+            max_body,
+        }
+    }
+
+    async fn serve(app: Arc<App>) -> SocketAddr {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, router(app)).await.unwrap();
+        });
+        addr
+    }
+
+    async fn upstream(mode: &'static str, exchanges: Arc<AtomicUsize>) -> SocketAddr {
+        let app = Router::new().route(
+            "/",
+            get(move |request: Request<Body>| {
+                let exchanges = exchanges.clone();
+                async move {
+                    let has_cookie = request.headers().contains_key(header::COOKIE);
+                    let query = request.uri().query().unwrap_or_default();
+                    if query.starts_with("token=") {
+                        exchanges.fetch_add(1, Ordering::SeqCst);
+                        return Response::builder()
+                            .status(StatusCode::SEE_OTHER)
+                            .header(header::LOCATION, "/")
+                            .header(
+                                header::SET_COOKIE,
+                                "dsh-auth-x=securevalue; Path=/; HttpOnly",
+                            )
+                            .body(Body::from(""))
+                            .unwrap();
+                    }
+                    if mode == "oversized" {
+                        return Response::builder()
+                            .status(StatusCode::OK)
+                            .body(Body::from("x".repeat(4096)))
+                            .unwrap();
+                    }
+                    if has_cookie && mode != "reject-cookie" {
+                        return Response::builder()
+                            .status(StatusCode::OK)
+                            .body(Body::from("index"))
+                            .unwrap();
+                    }
+                    Response::builder()
+                        .status(StatusCode::UNAUTHORIZED)
+                        .body(Body::from(""))
+                        .unwrap()
+                }
+            }),
         );
-        assert_eq!(add_secure("a=1; Path=/", false), "a=1; Path=/");
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        addr
     }
 
-    #[test]
-    fn only_index_paths_are_owned() {
-        assert_eq!(route_path("/"), Some("/"));
-        assert_eq!(route_path("/index.html"), Some("/index.html"));
-        assert_eq!(route_path("/index.html?x=1"), Some("/index.html"));
-        assert_eq!(route_path("/api/foo"), None);
+    fn token_file() -> PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "dsh-token-broker-test-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::write(&path, "tok123\n").unwrap();
+        path
+    }
+
+    async fn request(
+        addr: SocketAddr,
+        method: reqwest::Method,
+        cookie: Option<&str>,
+        secret: &str,
+    ) -> reqwest::Response {
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        let mut request = client
+            .request(method, format!("http://{addr}/"))
+            .header(SECRET_HEADER, secret);
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        request.send().await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn adds_secure_without_matching_the_value() {
+        let exchanges = Arc::new(AtomicUsize::new(0));
+        let upstream = upstream("ok", exchanges).await;
+        let app = Arc::new(App {
+            config: config(upstream, token_file(), 1024),
+            client: http_client().unwrap(),
+        });
+        let addr = serve(app).await;
+
+        let response = request(addr, reqwest::Method::GET, None, "secret").await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        let cookie = response
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(cookie.ends_with("; Secure"), "cookie: {cookie}");
+    }
+
+    #[tokio::test]
+    async fn relays_a_valid_cookie_without_exchanging_the_token() {
+        let exchanges = Arc::new(AtomicUsize::new(0));
+        let upstream = upstream("ok", exchanges.clone()).await;
+        let app = Arc::new(App {
+            config: config(upstream, token_file(), 1024),
+            client: http_client().unwrap(),
+        });
+        let addr = serve(app).await;
+
+        let response = request(
+            addr,
+            reqwest::Method::GET,
+            Some("dsh-auth-ok=1"),
+            "secret",
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.text().await.unwrap(), "index");
+        assert_eq!(exchanges.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn exchanges_the_token_when_the_cookie_is_rejected() {
+        let exchanges = Arc::new(AtomicUsize::new(0));
+        let upstream = upstream("reject-cookie", exchanges.clone()).await;
+        let app = Arc::new(App {
+            config: config(upstream, token_file(), 1024),
+            client: http_client().unwrap(),
+        });
+        let addr = serve(app).await;
+
+        let response = request(
+            addr,
+            reqwest::Method::GET,
+            Some("dsh-auth-old=1"),
+            "secret",
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(exchanges.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn reports_upstream_failures_as_bad_gateway() {
+        let upstream = {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            listener.local_addr().unwrap()
+        };
+        let app = Arc::new(App {
+            config: config(upstream, token_file(), 1024),
+            client: http_client().unwrap(),
+        });
+        let addr = serve(app).await;
+
+        let response = request(addr, reqwest::Method::GET, None, "secret").await;
+        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+    }
+
+    #[tokio::test]
+    async fn rejects_an_oversized_body() {
+        let exchanges = Arc::new(AtomicUsize::new(0));
+        let upstream = upstream("oversized", exchanges).await;
+        let app = Arc::new(App {
+            config: config(upstream, token_file(), 128),
+            client: http_client().unwrap(),
+        });
+        let addr = serve(app).await;
+
+        let response = request(
+            addr,
+            reqwest::Method::GET,
+            Some("dsh-auth-ok=1"),
+            "secret",
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+    }
+
+    #[tokio::test]
+    async fn answers_head_without_a_body() {
+        let exchanges = Arc::new(AtomicUsize::new(0));
+        let upstream = upstream("ok", exchanges).await;
+        let app = Arc::new(App {
+            config: config(upstream, token_file(), 1024),
+            client: http_client().unwrap(),
+        });
+        let addr = serve(app).await;
+
+        let response = request(
+            addr,
+            reqwest::Method::HEAD,
+            Some("dsh-auth-ok=1"),
+            "secret",
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(response.bytes().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn rejects_a_wrong_secret() {
+        let exchanges = Arc::new(AtomicUsize::new(0));
+        let upstream = upstream("ok", exchanges).await;
+        let app = Arc::new(App {
+            config: config(upstream, token_file(), 1024),
+            client: http_client().unwrap(),
+        });
+        let addr = serve(app).await;
+
+        let response = request(addr, reqwest::Method::GET, None, "wrong").await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
     }
 }

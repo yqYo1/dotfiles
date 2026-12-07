@@ -184,8 +184,9 @@ in
         Description = "DeepSeek Harness Web";
         After = [ "network-online.target" ];
         Wants = [ "network-online.target" ];
-        X-SwitchMethod = "keep-old";
-        StartLimitIntervalSec = 0;
+        # Bound crash loops without preventing normal restarts.
+        StartLimitIntervalSec = 300;
+        StartLimitBurst = 10;
       };
 
       Service = {
@@ -212,6 +213,8 @@ in
         Description = "Capture the DSH Web launch token";
         After = [ "dsh-web.service" ];
         PartOf = [ "dsh-web.service" ];
+        StartLimitIntervalSec = 300;
+        StartLimitBurst = 10;
       };
 
       Service = {
@@ -223,6 +226,21 @@ in
         ];
         Restart = "always";
         RestartSec = 2;
+        NoNewPrivileges = true;
+        PrivateTmp = true;
+        PrivateDevices = true;
+        ProtectSystem = "strict";
+        ProtectHome = "read-only";
+        ReadWritePaths = [ "${config.home.homeDirectory}/.dsh" ];
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        ProtectControlGroups = true;
+        RestrictAddressFamilies = [ "AF_UNIX" ];
+        RestrictNamespaces = true;
+        RestrictRealtime = true;
+        RestrictSUIDSGID = true;
+        LockPersonality = true;
+        UMask = "0077";
       };
 
       Install.WantedBy = [ "default.target" ];
@@ -240,6 +258,8 @@ in
           "network-online.target"
           "dsh-token-watch.service"
         ];
+        StartLimitIntervalSec = 300;
+        StartLimitBurst = 10;
       };
 
       Service = {
@@ -249,19 +269,29 @@ in
         ExecStart = "${dshTokenBroker}/bin/dsh-token-broker";
         Restart = "on-failure";
         RestartSec = 3;
-        MemoryMax = "16M";
-        TasksMax = 16;
+        # Tokio + Hyper with a 1 MiB response cap; the limit leaves room for
+        # the runtime and the connection pool.
+        MemoryMax = "64M";
+        TasksMax = 64;
         NoNewPrivileges = true;
         PrivateTmp = true;
+        PrivateDevices = true;
         ProtectSystem = "strict";
         ProtectHome = "read-only";
         ReadOnlyPaths = [ "${config.home.homeDirectory}/.dsh" ];
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        ProtectControlGroups = true;
         RestrictAddressFamilies = [
           "AF_INET"
           "AF_INET6"
+          "AF_UNIX"
         ];
-        CapabilityBoundingSet = "";
+        RestrictNamespaces = true;
+        RestrictRealtime = true;
+        RestrictSUIDSGID = true;
         LockPersonality = true;
+        MemoryDenyWriteExecute = true;
         UMask = "0077";
       }
       // lib.optionalAttrs cfg.waitForTailscale {
