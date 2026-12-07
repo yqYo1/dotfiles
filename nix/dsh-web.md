@@ -99,10 +99,16 @@ http:
           - "you:$apr1$..."
 ```
 
-The Headscale ACL must allow Traefik to reach the DSH host on both ports:
+The Headscale policy must allow Traefik to reach the DSH host on both ports.
+This is the grants form (Headscale's current syntax; the legacy `acls` form
+needs `"action": "accept"` and ports in `dst` instead):
 
 ```json
-{ "src": ["tag:traefik"], "dst": ["tag:dsh"], "ip": ["3080,3081"] }
+{
+  "grants": [
+    { "src": ["tag:traefik"], "dst": ["tag:dsh"], "ip": ["3080,3081"] }
+  ]
+}
 ```
 
 Restrict the DSH host firewall to the Traefik tailnet address on those ports.
@@ -117,10 +123,19 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://100.64.0.10:3080/manifest.webma
 curl -sS -o /dev/null -w '%{http_code}\n' -H 'Host: dsh.example.com' http://100.64.0.10:3080/
 ```
 
-The first is `200`; the second is `401` (the Host fence passed, auth did not).
-A broker request with the secret is a 303 with `Set-Cookie`; with a valid DSH
-cookie it is a `200` index. In a browser, open
+The first is `200`. The second is `401` because the request carries neither a
+token nor a DSH cookie; it also shows that the Host fence accepted the public
+authority. A broker request with the secret is a `303` with `Set-Cookie`; with
+a valid DSH cookie it is a `200` index. In a browser, open
 `https://dsh.example.com/` without a token and reload once.
+
+The broker answers `502` when DSH is unreachable or returns an oversized body,
+`504` when DSH does not answer within 10 seconds, and `503` while the token
+file is missing. `HEAD` on the index works like `GET` without a body.
 
 After a DSH restart, `~/.dsh/web-token` updates within a few seconds and a
 browser without a DSH cookie can enter without copying the journal URL.
+
+A home-manager switch restarts these units when their definitions change, so a
+configuration change takes effect on the next switch. Restarting `dsh-web`
+mints a new token; the watcher republishes it automatically.
