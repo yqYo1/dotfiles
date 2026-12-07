@@ -52,7 +52,13 @@ jobs:
           # waiting update does not go BEHIND while main advances.
           git checkout -B "$branch" origin/main
           nix flake update
-          if git diff --quiet -- flake.lock; then
+          # Subflakes pin their own nixpkgs for standalone builds; refresh them
+          # in the same commit so the flake-lock-sync check keeps passing.
+          for flake in cmd/*/flake.nix; do
+            [ -e "$flake" ] || continue
+            (cd "$(dirname "$flake")" && nix flake update)
+          done
+          if git diff --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -65,14 +71,14 @@ jobs:
         run: |
           set -euo pipefail
           branch=automation/update-flake-lock
-          git add flake.lock
+          git add flake.lock cmd
           git commit -m "chore(flake): update locked inputs"
           git push --force-with-lease origin "HEAD:refs/heads/${branch}"
           pr=$(gh pr list --head "$branch" --json number --jq '.[0].number // empty')
           if [ -z "$pr" ]; then
             url=$(gh pr create --head "$branch" --base main \
               --title "chore(flake): update locked inputs" \
-              --body "Automated update of every input in flake.lock. The workflow approves its own pull_request run and merges once the required checks pass.")
+              --body "Automated update of every input in flake.lock and in each cmd/*/flake.lock. The workflow approves its own pull_request run and merges once the required checks pass.")
             pr=${url##*/}
           fi
 

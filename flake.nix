@@ -26,6 +26,9 @@
       # target dir at the repository's /target/ so the input never carries
       # build output.
       url = "path:./cmd/dsh-token-broker";
+      # Shared inputs must resolve to the same store path in both flakes.
+      # Every subflake gets this line; the flake-lock-sync check enforces it.
+      inputs.nixpkgs.follows = "nixpkgs";
     };
     agent-skills = {
       url = "github:Kyure-A/agent-skills-nix";
@@ -122,6 +125,36 @@
           ];
         };
 
+      # Every flake under cmd/ is an independent application. It must be
+      # declared here with `inputs.nixpkgs.follows = "nixpkgs"` (so the build
+      # uses this flake's nixpkgs) and its own lock must pin the same nixpkgs,
+      # so standalone builds match the Home Manager build.
+      cmdEntries = builtins.readDir ./cmd;
+      cmdSubflakes = builtins.filter (
+        name:
+        cmdEntries.${name} == "directory" && builtins.pathExists (./cmd + "/${name}/flake.nix")
+      ) (builtins.attrNames cmdEntries);
+      flakeLock = builtins.fromJSON (builtins.readFile ./flake.lock);
+      rootNixpkgs = flakeLock.nodes.${flakeLock.nodes.root.inputs.nixpkgs}.locked;
+      subflakeProblems = lib.concatMap (
+        name:
+        let
+          declared = inputs.${name} or null;
+          lockPath = ./cmd + "/${name}/flake.lock";
+          subLock =
+            if builtins.pathExists lockPath then builtins.fromJSON (builtins.readFile lockPath) else null;
+          followsOk = declared != null && declared.inputs.nixpkgs.outPath == inputs.nixpkgs.outPath;
+          lockOk =
+            subLock != null
+            && subLock.nodes ? nixpkgs
+            && (subLock.nodes.nixpkgs.locked.narHash or null) == rootNixpkgs.narHash;
+        in
+        lib.optional (!followsOk)
+          "cmd/${name}: declare it in flake.nix as an input with `inputs.nixpkgs.follows = \"nixpkgs\"`"
+        ++ lib.optional (!lockOk)
+          "cmd/${name}/flake.lock: nixpkgs does not match the root; run `nix flake update` in cmd/${name}"
+      ) cmdSubflakes;
+
       mkHomeConfiguration =
         system:
         home-manager.lib.homeManagerConfiguration {
@@ -173,6 +206,15 @@
             };
         in
         {
+          checks.flake-lock-sync =
+            if subflakeProblems != [ ] then
+              throw (
+                "subflake inputs are out of sync with the root flake:\n"
+                + lib.concatStringsSep "\n" subflakeProblems
+              )
+            else
+              pkgs.runCommand "flake-lock-sync" { } "touch $out";
+
           apps = rec {
             switch = mkHmApp "switch" "switch -b backup --flake .#${hmAttr}";
             build = mkHmApp "build" "build --flake .#${hmAttr}";
