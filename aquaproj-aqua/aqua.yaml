@@ -33,7 +33,7 @@ packages:
   - name: jesseduffield/lazygit@v0.67.0
   - name: jqlang/jq@jq-1.8.2
   - name: junegunn/fzf@v0.75.0
-  - name: mattn/efm-langserver@v0.0.57
+  - name: mattn/efm-langserver@v0.0.58
   - name: neovim/neovim@v0.12.7
   - name: nodejs/node@v26.14.0
   - name: rhysd/actionlint@v1.7.12
