@@ -11,10 +11,13 @@ host and returns only the cookie.
   `--trusted-host <publicHost>` and `--public-url <scheme>://<publicHost>/`.
 - `dsh-token-watch.service` — follows the current systemd invocation's journal
   and writes `$DSH_HOME/web-token` with mode 0600.
-- `dsh-token-broker.service` — the Rust broker from `broker/`. It owns only `/`
-  and `/index.html`; Traefik sends every other request straight to DSH.
-- `packages.<system>.dsh-token-broker` and
-  `checks.<system>.dsh-token-broker` — the Rust build and its CI check.
+- `dsh-token-broker.service` — the Rust broker from `cmd/dsh-token-broker/`.
+  It owns only `/` and `/index.html`; Traefik sends every other request
+  straight to DSH.
+- `cmd/dsh-token-broker/` is an independent flake with its own
+  `packages.<system>.default` and `checks.<system>.default`; the dotfiles
+  flake consumes the package as a path input and does not define its build,
+  dependencies, or tests.
 
 ## Enable
 

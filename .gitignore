@@ -24,7 +24,7 @@
 /lazygit/state.yml
 /rye/env
 /rye/*/*
-/broker/target
+/target/
 
 ## Nix
 result

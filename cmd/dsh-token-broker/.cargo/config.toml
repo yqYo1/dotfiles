@@ -1,0 +1,3 @@
+[build]
+# Keep build output outside the flake input; the repository root target/ is gitignored.
+target-dir = "../../target/dsh-token-broker"
