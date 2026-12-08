@@ -1,6 +1,15 @@
 {
   description = "DSH token broker: mint DSH browser cookies behind Traefik";
 
+  # The package is published to the same Cachix cache as dsh-nix; the key is
+  # public and identical to the root flake's.
+  nixConfig = {
+    extra-substituters = [ "https://yqyo1.cachix.org" ];
+    extra-trusted-public-keys = [
+      "yqyo1.cachix.org-1:8v2GAv9lm0AURGOHo92N4+lgAhVE0+v8ou3DFT7hDEg="
+    ];
+  };
+
   # Independent application flake. The parent dotfiles flake consumes
   # `packages.<system>.default`; the build, dependencies, and tests live here.
   inputs.nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst";
