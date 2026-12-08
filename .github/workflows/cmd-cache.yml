@@ -57,7 +57,7 @@ jobs:
             echo "CACHIX_AUTH_TOKEN is not set; skipping the cache push." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - uses: cachix/cachix-action@v16
+      - uses: cachix/cachix-action@v18
         if: github.event_name != 'pull_request' && steps.cachix.outputs.enabled == 'true'
         with:
           name: yqyo1
