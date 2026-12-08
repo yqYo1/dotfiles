@@ -228,12 +228,10 @@ in
         RestartSec = 2;
         NoNewPrivileges = true;
         PrivateTmp = true;
-        PrivateDevices = true;
         ProtectSystem = "strict";
         ProtectHome = "read-only";
         ReadWritePaths = [ "${config.home.homeDirectory}/.dsh" ];
         ProtectKernelTunables = true;
-        ProtectKernelModules = true;
         ProtectControlGroups = true;
         RestrictAddressFamilies = [ "AF_UNIX" ];
         RestrictNamespaces = true;
@@ -275,12 +273,10 @@ in
         TasksMax = 64;
         NoNewPrivileges = true;
         PrivateTmp = true;
-        PrivateDevices = true;
         ProtectSystem = "strict";
         ProtectHome = "read-only";
         ReadOnlyPaths = [ "${config.home.homeDirectory}/.dsh" ];
         ProtectKernelTunables = true;
-        ProtectKernelModules = true;
         ProtectControlGroups = true;
         RestrictAddressFamilies = [
           "AF_INET"

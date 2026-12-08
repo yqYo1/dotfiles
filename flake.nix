@@ -143,7 +143,10 @@
           lockPath = ./cmd + "/${name}/flake.lock";
           subLock =
             if builtins.pathExists lockPath then builtins.fromJSON (builtins.readFile lockPath) else null;
-          followsOk = declared != null && declared.inputs.nixpkgs.outPath == inputs.nixpkgs.outPath;
+          followsOk =
+            declared != null
+            && declared.inputs ? nixpkgs
+            && declared.inputs.nixpkgs.outPath == inputs.nixpkgs.outPath;
           lockOk =
             subLock != null
             && subLock.nodes ? nixpkgs
