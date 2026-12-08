@@ -58,10 +58,12 @@ jobs:
             [ -e "$flake" ] || continue
             (cd "$(dirname "$flake")" && nix flake update)
           done
-          if git diff --quiet; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
+          # `git diff` misses a lock file created by a new subflake; check the
+          # worktree status so an untracked lock is committed too.
+          if git status --porcelain | grep -q .; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Open or update PR, wait for CI, and merge
