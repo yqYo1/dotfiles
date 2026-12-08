@@ -1,0 +1,33 @@
+# Temporary: verify the CACHIX_AUTH_TOKEN secret by pushing the broker.
+name: cachix-token-test
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: cachix/cachix-action@v16
+        with:
+          name: yqyo1
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: true
+
+      - name: Push the broker
+        run: |
+          set -euo pipefail
+          paths=$(nix build --accept-flake-config --no-link --print-out-paths ./cmd/dsh-token-broker#default)
+          printf '%s\n' "$paths" | xargs -r cachix push yqyo1
+          for path in $paths; do
+            nix path-info --store https://yqyo1.cachix.org "$path" >/dev/null
+          done
