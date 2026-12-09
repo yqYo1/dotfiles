@@ -107,7 +107,7 @@ in
         # Source definitions are used both by the module and by the catalog
         # queries below, so selection can never drift from what is discovered.
         srcLocal = {
-          path = ../skills;
+          path = ../../skills;
         };
         srcMatt = {
           path = inputs."mattpocock-skills";
@@ -143,10 +143,7 @@ in
         # "a^" can never match, so an empty complement installs nothing rather
         # than falling back to every skill in the source.
         gpuRegex =
-          if gpuUnique == [ ] then
-            "a^"
-          else
-            "^(${lib.concatMapStringsSep "|" lib.escapeRegex gpuUnique})$";
+          if gpuUnique == [ ] then "a^" else "^(${lib.concatMapStringsSep "|" lib.escapeRegex gpuUnique})$";
 
         # mattpocock/skills nests skills as skills/<group>/<skill>/SKILL.md while
         # agents discover only <target>/<skill>/SKILL.md, so every discovered
@@ -158,16 +155,14 @@ in
         explicitMatt =
           if mattDuplicateNames == [ ] then
             builtins.listToAttrs (
-              map
-                (id: {
-                  name = builtins.baseNameOf id;
-                  value = {
-                    from = "mattpocock";
-                    path = id;
-                    rename = builtins.baseNameOf id;
-                  };
-                })
-                mattIds
+              map (id: {
+                name = builtins.baseNameOf id;
+                value = {
+                  from = "mattpocock";
+                  path = id;
+                  rename = builtins.baseNameOf id;
+                };
+              }) mattIds
             )
           else
             throw "agent-skills: duplicate mattpocock skill basenames: ${lib.concatStringsSep ", " mattDuplicateNames}";
@@ -199,10 +194,14 @@ in
           ]
         );
       in
-      assert builtins.length emptySources == 0
-      || throw "agent-skills: source(s) ${lib.concatStringsSep ", " emptySources} now yield no skills; check their layout upstream";
+      assert
+        builtins.length emptySources == 0
+        || throw "agent-skills: source(s) ${lib.concatStringsSep ", " emptySources} now yield no skills; check their layout upstream";
       {
         enable = true;
+        # codex is not installed through home.packages; deliver its skills to
+        # the user scope it reads.
+        enableWithoutPackage = [ "codex" ];
 
         sources = {
           local = srcLocal;
@@ -219,13 +218,12 @@ in
           # without editing this file; mattpocock is selected through `explicit`
           # because its skills need flattening. intel-gpu is only selected while
           # it still has skills intel does not provide.
-          enableAll =
-            [
-              "local"
-              "intel"
-              "uxl"
-            ]
-            ++ lib.optional (gpuUnique != [ ]) "intel-gpu";
+          enableAll = [
+            "local"
+            "intel"
+            "uxl"
+          ]
+          ++ lib.optional (gpuUnique != [ ]) "intel-gpu";
           explicit = explicitMatt;
         };
 
@@ -241,8 +239,7 @@ in
             # mkDefault so a profile can override the computed value for a
             # single target without a conflicting definition.
             enable = lib.mkDefault (
-              agentTargetEnabled target
-              || builtins.elem name config.programs.agent-skills.enableWithoutPackage
+              agentTargetEnabled target || builtins.elem name config.programs.agent-skills.enableWithoutPackage
             );
           }
           // lib.optionalAttrs (target ? dest) { dest = lib.mkDefault target.dest; }
@@ -251,7 +248,9 @@ in
 
     assertions = [
       {
-        assertion = builtins.all (name: agentTargets ? ${name}) config.programs.agent-skills.enableWithoutPackage;
+        assertion = builtins.all (
+          name: agentTargets ? ${name}
+        ) config.programs.agent-skills.enableWithoutPackage;
         message =
           "programs.agent-skills.enableWithoutPackage: unknown target(s) "
           + lib.concatStringsSep ", " (
