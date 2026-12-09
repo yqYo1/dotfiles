@@ -2,3 +2,4 @@
 *.sh
 pyproject.toml
 uv.lock
+.agent-notes/
