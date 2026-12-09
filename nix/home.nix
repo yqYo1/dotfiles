@@ -109,6 +109,7 @@ in
     zoxide
     zsh
 
+    llm-agents.antigravity-cli
     llm-agents.ccusage
     llm-agents.claude-code
     # llm-agents.codex
@@ -161,7 +162,6 @@ in
       exec ${lib.getExe pkgs.lazygit} "$@"
     '';
   };
-
 
   programs.opencode = {
     enable = true;
