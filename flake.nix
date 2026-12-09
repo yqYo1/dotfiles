@@ -5,9 +5,6 @@
     extra-substituters = [
       "https://catppuccin.cachix.org"
       "https://cache.numtide.com"
-      # dsh-nix publishes the dsh build here; only the root flake's
-      # nixConfig is applied, so the cache dsh-nix declares does not reach
-      # consumers unless it is listed here.
       "https://yqyo1.cachix.org"
     ];
     extra-trusted-public-keys = [
@@ -18,16 +15,10 @@
   };
 
   inputs = {
-    # Same specification as dsh-nix: the channel tarball, not a Git checkout,
-    # so both flakes resolve nixpkgs to the same store path. Keep this in sync
-    # with dsh-nix rather than following it.
     nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst";
     aicommit2.url = "github:tak-bro/aicommit2";
     catppuccin.url = "github:catppuccin/nix";
     flake-parts.url = "github:hercules-ci/flake-parts";
-    # Only x86_64-linux is supported today. To add a system, point this at
-    # `github:nix-systems/default-linux` (or an explicit list) and add the
-    # matching matrix entry in the CI workflow.
     systems.url = "github:nix-systems/x86_64-linux";
 
     home-manager = {
@@ -37,10 +28,6 @@
     llm-agents = {
       url = "github:numtide/llm-agents.nix";
     };
-    # No `nixpkgs.follows`: dsh-nix publishes its own build of dsh to
-    # yqyo1.cachix.org, and rebuilding it against this flake's nixpkgs yields a
-    # different derivation that no cache serves. home.nix uses the package from
-    # dsh-nix so the cached build is reused.
     dsh-nix = {
       url = "github:yqYo1/dsh-nix";
     };
@@ -48,8 +35,7 @@
       url = "github:Kyure-A/agent-skills-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # Skill catalog sources (Agent Skills format). Non-flake inputs: consumed as
-    # plain source trees by agent-skills-nix.
+
     mattpocock-skills = {
       url = "github:mattpocock/skills";
       flake = false;
