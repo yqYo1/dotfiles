@@ -7,10 +7,14 @@
       "https://cache.numtide.com"
       "https://yqyo1.cachix.org"
     ];
+    # The `yqyo1` cache proxies the nix-community and devenv caches, so Cachix
+    # advertises their keys too; without them those paths are rebuilt.
     extra-trusted-public-keys = [
       "catppuccin.cachix.org-1:noG/4HkbhJb+lUAdKrph6LaozJvAeEEZj4N732IysmU="
       "niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g="
       "yqyo1.cachix.org-1:8v2GAv9lm0AURGOHo92N4+lgAhVE0+v8ou3DFT7hDEg="
+      "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
+      "devenv.cachix.org-1:w1cLUi8dv3hnoSPGAuibQv+f9TZLr6cv/Hm9XgU50cw="
     ];
   };
 
@@ -155,6 +159,18 @@
           pkgs = mkPkgs system;
           hmAttr = "${username}-${system}";
 
+          # `nixConfig` only applies to this evaluation, never to the `nix build`
+          # home-manager spawns, so hand the caches over through the environment.
+          # Reading them back keeps them in sync (the parser needs a literal set).
+          cacheConfig =
+            let
+              caches = (import ./flake.nix).nixConfig;
+            in
+            lib.concatStringsSep "\n" [
+              "extra-substituters = ${lib.concatStringsSep " " caches.extra-substituters}"
+              "extra-trusted-public-keys = ${lib.concatStringsSep " " caches.extra-trusted-public-keys}"
+            ];
+
           mkHmApp =
             name: command:
             let
@@ -164,6 +180,12 @@
                   home-manager.packages.${system}.home-manager
                 ];
                 text = ''
+                  if [ -n "''${NIX_CONFIG-}" ]; then
+                    export NIX_CONFIG="$NIX_CONFIG
+                  ${cacheConfig}"
+                  else
+                    export NIX_CONFIG="${cacheConfig}"
+                  fi
                   exec home-manager ${command} "$@"
                 '';
               };
