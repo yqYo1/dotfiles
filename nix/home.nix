@@ -115,7 +115,7 @@ in
     # llm-agents.codex
     # llm-agents.dsh
     llm-agents.omp
-    llm-agents.opencode
+    llm-agents.opencode2
     llm-agents.pi
     llm-agents.orca
 
