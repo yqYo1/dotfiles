@@ -1,24 +1,8 @@
 { config, lib, ... }:
 
-let
-  cfg = config.services.dshWeb;
-in
 {
   options.services.dshWeb = {
     enable = lib.mkEnableOption "DSH Web as a tailnet-bound systemd user service behind Traefik";
-
-    host = lib.mkOption {
-      type = lib.types.str;
-      default = "";
-      description = "Concrete local tailnet IP for `dsh web --host`.";
-    };
-
-    brokerHost = lib.mkOption {
-      type = lib.types.str;
-      default = cfg.host;
-      defaultText = lib.literalExpression "config.services.dshWeb.host";
-      description = "Concrete local tailnet IP the broker binds.";
-    };
 
     publicHost = lib.mkOption {
       type = lib.types.str;
@@ -76,12 +60,6 @@ in
       ];
       default = "ipv4";
       description = "Address family used by the startup wait.";
-    };
-
-    tailscaleAddressPrefix = lib.mkOption {
-      type = lib.types.str;
-      default = "100.";
-      description = "Address prefix the startup wait expects on the tailnet interface.";
     };
 
     waitForTailscale = lib.mkOption {

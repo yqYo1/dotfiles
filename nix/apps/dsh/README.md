@@ -12,7 +12,7 @@ host and returns only the cookie.
 
 ## Components
 
-- `dsh-web.service` — `dsh web --no-open --host <tailnet IP>` with
+- `dsh-web.service` — `dsh web --no-open --host <address from tailscale0>` with
   `--trusted-host <publicHost>` and `--public-url <scheme>://<publicHost>/`.
 - `dsh-token-watch.service` — follows the current systemd invocation's journal
   and writes `$DSH_HOME/web-token` with mode 0600.
@@ -29,7 +29,6 @@ host and returns only the cookie.
 ```nix
 services.dshWeb = {
   enable = true;
-  host = "100.64.0.10";             # the DSH host's tailnet IP
   publicHost = "dsh.example.com";   # the browser-facing authority
   # port = 3080;
   # brokerPort = 3081;
@@ -37,8 +36,9 @@ services.dshWeb = {
 };
 ```
 
-The module is disabled by default in `home.nix`; set the two required values
-before flipping `enable`.
+The module is disabled by default. The bind address is read from `tailscale0`
+(IPv4 `inet` by default) when the service starts, so only `publicHost` is
+required.
 
 Create the broker environment file with mode 0600. It contains the shared
 Traefik-to-broker secret; the module supplies the rest of the broker's
