@@ -1,3 +1,4 @@
 [build]
-# Keep build output outside the flake input; the repository root target/ is gitignored.
+# A path flake input copies every file, so build output stays outside the
+# input. The per-app directory keeps future Rust entries from sharing artifacts.
 target-dir = "../../target/dsh-token-broker"

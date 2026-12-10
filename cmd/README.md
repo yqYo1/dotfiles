@@ -8,7 +8,7 @@ consumes it as a path input and only passes the package to the Home Manager
 module; it does not define the build.
 
 - `dsh-token-broker/` — mints DSH's browser cookie behind Traefik; used by
-  `nix/dsh-web.nix`.
+  `nix/apps/dsh/`.
 
 ## Adding an entry
 
@@ -18,13 +18,11 @@ module; it does not define the build.
    ```nix
    <name> = {
      url = "path:./cmd/<name>";
-     inputs.nixpkgs.follows = "nixpkgs";
    };
    ```
 
-The `checks.flake-lock-sync` check fails when an entry is missing from the root
-flake, when its `nixpkgs` does not follow the root, or when its own
-`flake.lock` pins a different nixpkgs. The `update-flake-lock` workflow
+The `checks.flake-lock-sync` check fails when an entry's `flake.lock` pins a
+different nixpkgs than the root. The `update-flake-lock` workflow
 refreshes the root and every `cmd/*/flake.lock` in one commit.
 
 ## Binary cache
@@ -42,9 +40,10 @@ instead, create it on Cachix, then replace the cache name and public key in
 `cmd/dsh-token-broker/flake.nix` and the `name` in the workflow; the secret
 name can stay the same.
 
-Cargo writes its build output to the repository's `/target/` (see
-`.cargo/config.toml` in the entry) so the path input never carries build
-output. Run the tests from the entry directory:
+Cargo writes its build output to `target/<name>` at the repository root (see
+`.cargo/config.toml` in the entry). A path input copies every file, so the
+output must stay outside the entry; the per-app directory keeps entries from
+sharing artifacts. Run the tests from the entry directory:
 
 ```sh
 cd cmd/dsh-token-broker
