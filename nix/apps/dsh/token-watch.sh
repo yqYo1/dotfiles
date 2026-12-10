@@ -1,6 +1,5 @@
 #!/bin/sh
-# Publish the current DSH Web launch token to a 0600 file.
-# The broker reads this file; Traefik never sees the token.
+# Publish the current DSH Web launch token to a 0600 file; Traefik never sees it.
 set -eu
 
 UNIT="${DSH_UNIT:-dsh-web.service}"

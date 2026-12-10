@@ -18,16 +18,11 @@
     dsh-nix = {
       url = "github:yqYo1/dsh-nix";
     };
-    # Self-authored commands live under cmd/ with their own flake. This
-    # repository only consumes the package; the build, dependencies, and tests
-    # stay in the subflake.
+    # Self-authored command flake; only its package is consumed here.
     dsh-token-broker = {
-      # A path input keeps local edits live. The subflake points Cargo's
-      # target dir at the repository's /target/ so the input never carries
-      # build output.
+      # Path input so local edits are used; Cargo writes to the ignored /target/.
       url = "path:./cmd/dsh-token-broker";
-      # Shared inputs must resolve to the same store path in both flakes.
-      # Every subflake gets this line; the flake-lock-sync check enforces it.
+      # Match the root nixpkgs; checks.flake-lock-sync enforces this.
       inputs.nixpkgs.follows = "nixpkgs";
     };
     agent-skills = {
@@ -125,14 +120,10 @@
           ];
         };
 
-      # Every flake under cmd/ is an independent application. It must be
-      # declared here with `inputs.nixpkgs.follows = "nixpkgs"` (so the build
-      # uses this flake's nixpkgs) and its own lock must pin the same nixpkgs,
-      # so standalone builds match the Home Manager build.
+      # Every cmd/* flake must be declared here with the same nixpkgs and lock.
       cmdEntries = builtins.readDir ./cmd;
       cmdSubflakes = builtins.filter (
-        name:
-        cmdEntries.${name} == "directory" && builtins.pathExists (./cmd + "/${name}/flake.nix")
+        name: cmdEntries.${name} == "directory" && builtins.pathExists (./cmd + "/${name}/flake.nix")
       ) (builtins.attrNames cmdEntries);
       flakeLock = builtins.fromJSON (builtins.readFile ./flake.lock);
       rootNixpkgs = flakeLock.nodes.${flakeLock.nodes.root.inputs.nixpkgs}.locked;
@@ -152,10 +143,12 @@
             && subLock.nodes ? nixpkgs
             && (subLock.nodes.nixpkgs.locked.narHash or null) == rootNixpkgs.narHash;
         in
-        lib.optional (!followsOk)
-          "cmd/${name}: declare it in flake.nix as an input with `inputs.nixpkgs.follows = \"nixpkgs\"`"
-        ++ lib.optional (!lockOk)
-          "cmd/${name}/flake.lock: nixpkgs does not match the root; run `nix flake update` in cmd/${name}"
+        lib.optional (
+          !followsOk
+        ) "cmd/${name}: declare it in flake.nix as an input with `inputs.nixpkgs.follows = \"nixpkgs\"`"
+        ++ lib.optional (
+          !lockOk
+        ) "cmd/${name}/flake.lock: nixpkgs does not match the root; run `nix flake update` in cmd/${name}"
       ) cmdSubflakes;
 
       mkHomeConfiguration =
@@ -172,11 +165,9 @@
 
           extraSpecialArgs = {
             inherit username homeDirectory dotfiles;
-            # nix/agent-skills/default.nix reads the agent-skills library and the skill
-            # catalog sources (all flake inputs) from this.
+            # Flake inputs for the agent-skills module.
             inputs = inputs;
-            # The broker is an independent flake under cmd/; this flake only
-            # passes its package to the Home Manager module.
+            # Broker package from the cmd/ subflake.
             dshTokenBroker = inputs.dsh-token-broker.packages.${system}.default;
           };
         };

@@ -1,0 +1,66 @@
+{
+  config,
+  lib,
+  pkgs,
+  dshTokenBroker,
+  ...
+}:
+
+let
+  cfg = config.services.dshWeb;
+  helpers = import ./helpers.nix { inherit config lib pkgs; };
+in
+{
+  config = lib.mkIf cfg.enable {
+    systemd.user.services.dsh-token-broker = {
+      Unit = {
+        Description = "DSH token cookie broker for Traefik";
+        After = [
+          "network-online.target"
+          "dsh-web.service"
+          "dsh-token-watch.service"
+        ];
+        Wants = [
+          "network-online.target"
+          "dsh-token-watch.service"
+        ];
+        StartLimitIntervalSec = 300;
+        StartLimitBurst = 10;
+      };
+
+      Service = {
+        Type = "simple";
+        EnvironmentFile = cfg.brokerEnvironmentFile;
+        Environment = helpers.brokerEnvironment;
+        ExecStart = "${dshTokenBroker}/bin/dsh-token-broker";
+        Restart = "on-failure";
+        RestartSec = 3;
+        MemoryMax = "64M";
+        TasksMax = 64;
+        NoNewPrivileges = true;
+        PrivateTmp = true;
+        ProtectSystem = "strict";
+        ProtectHome = "read-only";
+        ReadOnlyPaths = [ "${config.home.homeDirectory}/.dsh" ];
+        ProtectKernelTunables = true;
+        ProtectControlGroups = true;
+        RestrictAddressFamilies = [
+          "AF_INET"
+          "AF_INET6"
+          "AF_UNIX"
+        ];
+        RestrictNamespaces = true;
+        RestrictRealtime = true;
+        RestrictSUIDSGID = true;
+        LockPersonality = true;
+        MemoryDenyWriteExecute = true;
+        UMask = "0077";
+      }
+      // lib.optionalAttrs cfg.waitForTailscale {
+        ExecStartPre = "${helpers.waitForTailscale}";
+      };
+
+      Install.WantedBy = [ "default.target" ];
+    };
+  };
+}
