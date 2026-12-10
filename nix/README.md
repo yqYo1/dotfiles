@@ -11,6 +11,7 @@ Home Manager configuration for this profile.
   (theme wiring), `xdg.nix` (XDG config entries), and `dsh/` (the dsh
   program plus the optional tailnet web services).
 - `agent-skills/` — declarative Agent Skills.
+- `checks/` — flake-level checks, such as the `cmd/*` lock consistency check.
 - `base/` — foundational settings and helpers: binary caches written to the
   user `nix.conf`, and `config-entries.nix` for turning repository
   subdirectories into config-file entries.

@@ -128,7 +128,7 @@
             };
         in
         {
-          checks.flake-lock-sync = import ./checks/flake-lock-sync.nix {
+          checks.flake-lock-sync = import ./nix/checks/flake-lock-sync.nix {
             inherit lib pkgs inputs;
           };
 
