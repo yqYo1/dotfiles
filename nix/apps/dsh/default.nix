@@ -1,5 +1,6 @@
 {
   config,
+  inputs,
   lib,
   pkgs,
   dshTokenBroker,
@@ -15,7 +16,7 @@ let
       pkgs.gnused
       pkgs.systemd
     ];
-    text = builtins.readFile ./dsh-token-watch.sh;
+    text = builtins.readFile ./token-watch.sh;
   };
 
   waitForTailscale = pkgs.writeShellScript "dsh-wait-tailscale" ''
@@ -167,134 +168,146 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    assertions = [
-      {
-        assertion = cfg.host != "";
-        message = "services.dshWeb.host must be set to a concrete local tailnet IP.";
-      }
-      {
-        assertion = cfg.publicHost != "";
-        message = "services.dshWeb.publicHost must be set to the browser-facing FQDN.";
-      }
-    ];
+  config = lib.mkMerge [
+    {
+      # Install dsh itself; the shipped profile templates are read from the
+      # installed package, so nothing is listed here.
+      programs.dsh = {
+        enable = true;
+        # dsh-nix's own build, so the artifact matches its cache.
+        package = inputs.dsh-nix.packages.${pkgs.stdenv.hostPlatform.system}.dsh;
+      };
+    }
 
-    systemd.user.services.dsh-web = {
-      Unit = {
-        Description = "DeepSeek Harness Web";
-        After = [ "network-online.target" ];
-        Wants = [ "network-online.target" ];
-        # Bound crash loops without preventing normal restarts.
-        StartLimitIntervalSec = 300;
-        StartLimitBurst = 10;
+    (lib.mkIf cfg.enable {
+      assertions = [
+        {
+          assertion = cfg.host != "";
+          message = "services.dshWeb.host must be set to a concrete local tailnet IP.";
+        }
+        {
+          assertion = cfg.publicHost != "";
+          message = "services.dshWeb.publicHost must be set to the browser-facing FQDN.";
+        }
+      ];
+
+      systemd.user.services.dsh-web = {
+        Unit = {
+          Description = "DeepSeek Harness Web";
+          After = [ "network-online.target" ];
+          Wants = [ "network-online.target" ];
+          # Bound crash loops without preventing normal restarts.
+          StartLimitIntervalSec = 300;
+          StartLimitBurst = 10;
+        };
+
+        Service = {
+          Type = "simple";
+          ExecStart = lib.escapeShellArgs dshArgs;
+          WorkingDirectory = "%h";
+          Environment = [
+            "DSH_HOME=%h/.dsh"
+            "PATH=${config.home.profileDirectory}/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin"
+          ];
+          Restart = "on-failure";
+          RestartSec = 5;
+          TimeoutStopSec = 30;
+        }
+        // lib.optionalAttrs cfg.waitForTailscale {
+          ExecStartPre = "${waitForTailscale}";
+        };
+
+        Install.WantedBy = [ "default.target" ];
       };
 
-      Service = {
-        Type = "simple";
-        ExecStart = lib.escapeShellArgs dshArgs;
-        WorkingDirectory = "%h";
-        Environment = [
-          "DSH_HOME=%h/.dsh"
-          "PATH=${config.home.profileDirectory}/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin"
-        ];
-        Restart = "on-failure";
-        RestartSec = 5;
-        TimeoutStopSec = 30;
-      }
-      // lib.optionalAttrs cfg.waitForTailscale {
-        ExecStartPre = "${waitForTailscale}";
+      systemd.user.services.dsh-token-watch = {
+        Unit = {
+          Description = "Capture the DSH Web launch token";
+          After = [ "dsh-web.service" ];
+          PartOf = [ "dsh-web.service" ];
+          StartLimitIntervalSec = 300;
+          StartLimitBurst = 10;
+        };
+
+        Service = {
+          Type = "simple";
+          ExecStart = "${tokenWatch}/bin/dsh-token-watch";
+          Environment = [
+            "DSH_UNIT=dsh-web.service"
+            "DSH_TOKEN_FILE=${cfg.tokenFile}"
+          ];
+          Restart = "always";
+          RestartSec = 2;
+          NoNewPrivileges = true;
+          PrivateTmp = true;
+          ProtectSystem = "strict";
+          ProtectHome = "read-only";
+          ReadWritePaths = [ "${config.home.homeDirectory}/.dsh" ];
+          ProtectKernelTunables = true;
+          ProtectControlGroups = true;
+          RestrictAddressFamilies = [ "AF_UNIX" ];
+          RestrictNamespaces = true;
+          RestrictRealtime = true;
+          RestrictSUIDSGID = true;
+          LockPersonality = true;
+          UMask = "0077";
+        };
+
+        Install.WantedBy = [ "default.target" ];
       };
 
-      Install.WantedBy = [ "default.target" ];
-    };
+      systemd.user.services.dsh-token-broker = {
+        Unit = {
+          Description = "DSH token cookie broker for Traefik";
+          After = [
+            "network-online.target"
+            "dsh-web.service"
+            "dsh-token-watch.service"
+          ];
+          Wants = [
+            "network-online.target"
+            "dsh-token-watch.service"
+          ];
+          StartLimitIntervalSec = 300;
+          StartLimitBurst = 10;
+        };
 
-    systemd.user.services.dsh-token-watch = {
-      Unit = {
-        Description = "Capture the DSH Web launch token";
-        After = [ "dsh-web.service" ];
-        PartOf = [ "dsh-web.service" ];
-        StartLimitIntervalSec = 300;
-        StartLimitBurst = 10;
+        Service = {
+          Type = "simple";
+          EnvironmentFile = cfg.brokerEnvironmentFile;
+          Environment = brokerEnvironment;
+          ExecStart = "${dshTokenBroker}/bin/dsh-token-broker";
+          Restart = "on-failure";
+          RestartSec = 3;
+          # Tokio + Hyper with a 1 MiB response cap; the limit leaves room for
+          # the runtime and the connection pool.
+          MemoryMax = "64M";
+          TasksMax = 64;
+          NoNewPrivileges = true;
+          PrivateTmp = true;
+          ProtectSystem = "strict";
+          ProtectHome = "read-only";
+          ReadOnlyPaths = [ "${config.home.homeDirectory}/.dsh" ];
+          ProtectKernelTunables = true;
+          ProtectControlGroups = true;
+          RestrictAddressFamilies = [
+            "AF_INET"
+            "AF_INET6"
+            "AF_UNIX"
+          ];
+          RestrictNamespaces = true;
+          RestrictRealtime = true;
+          RestrictSUIDSGID = true;
+          LockPersonality = true;
+          MemoryDenyWriteExecute = true;
+          UMask = "0077";
+        }
+        // lib.optionalAttrs cfg.waitForTailscale {
+          ExecStartPre = "${waitForTailscale}";
+        };
+
+        Install.WantedBy = [ "default.target" ];
       };
-
-      Service = {
-        Type = "simple";
-        ExecStart = "${tokenWatch}/bin/dsh-token-watch";
-        Environment = [
-          "DSH_UNIT=dsh-web.service"
-          "DSH_TOKEN_FILE=${cfg.tokenFile}"
-        ];
-        Restart = "always";
-        RestartSec = 2;
-        NoNewPrivileges = true;
-        PrivateTmp = true;
-        ProtectSystem = "strict";
-        ProtectHome = "read-only";
-        ReadWritePaths = [ "${config.home.homeDirectory}/.dsh" ];
-        ProtectKernelTunables = true;
-        ProtectControlGroups = true;
-        RestrictAddressFamilies = [ "AF_UNIX" ];
-        RestrictNamespaces = true;
-        RestrictRealtime = true;
-        RestrictSUIDSGID = true;
-        LockPersonality = true;
-        UMask = "0077";
-      };
-
-      Install.WantedBy = [ "default.target" ];
-    };
-
-    systemd.user.services.dsh-token-broker = {
-      Unit = {
-        Description = "DSH token cookie broker for Traefik";
-        After = [
-          "network-online.target"
-          "dsh-web.service"
-          "dsh-token-watch.service"
-        ];
-        Wants = [
-          "network-online.target"
-          "dsh-token-watch.service"
-        ];
-        StartLimitIntervalSec = 300;
-        StartLimitBurst = 10;
-      };
-
-      Service = {
-        Type = "simple";
-        EnvironmentFile = cfg.brokerEnvironmentFile;
-        Environment = brokerEnvironment;
-        ExecStart = "${dshTokenBroker}/bin/dsh-token-broker";
-        Restart = "on-failure";
-        RestartSec = 3;
-        # Tokio + Hyper with a 1 MiB response cap; the limit leaves room for
-        # the runtime and the connection pool.
-        MemoryMax = "64M";
-        TasksMax = 64;
-        NoNewPrivileges = true;
-        PrivateTmp = true;
-        ProtectSystem = "strict";
-        ProtectHome = "read-only";
-        ReadOnlyPaths = [ "${config.home.homeDirectory}/.dsh" ];
-        ProtectKernelTunables = true;
-        ProtectControlGroups = true;
-        RestrictAddressFamilies = [
-          "AF_INET"
-          "AF_INET6"
-          "AF_UNIX"
-        ];
-        RestrictNamespaces = true;
-        RestrictRealtime = true;
-        RestrictSUIDSGID = true;
-        LockPersonality = true;
-        MemoryDenyWriteExecute = true;
-        UMask = "0077";
-      }
-      // lib.optionalAttrs cfg.waitForTailscale {
-        ExecStartPre = "${waitForTailscale}";
-      };
-
-      Install.WantedBy = [ "default.target" ];
-    };
-  };
+    })
+  ];
 }

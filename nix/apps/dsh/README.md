@@ -1,4 +1,9 @@
-# DSH Web behind Traefik
+# DSH
+
+`programs.dsh` installs dsh; the shipped profile templates are read from the
+installed package.
+
+## DSH Web behind Traefik
 
 `services.dshWeb` runs DSH Web as a tailnet-bound systemd user service and puts a
 small Rust token broker in front of the index route. Traefik never receives the
