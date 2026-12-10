@@ -6,17 +6,17 @@
 }:
 
 let
-  cmdEntries = builtins.readDir ../cmd;
+  cmdEntries = builtins.readDir ../../cmd;
   cmdSubflakes = builtins.filter (
-    name: cmdEntries.${name} == "directory" && builtins.pathExists (../cmd + "/${name}/flake.nix")
+    name: cmdEntries.${name} == "directory" && builtins.pathExists (../../cmd + "/${name}/flake.nix")
   ) (builtins.attrNames cmdEntries);
-  flakeLock = builtins.fromJSON (builtins.readFile ../flake.lock);
+  flakeLock = builtins.fromJSON (builtins.readFile ../../flake.lock);
   rootNixpkgs = flakeLock.nodes.${flakeLock.nodes.root.inputs.nixpkgs}.locked;
   subflakeProblems = lib.concatMap (
     name:
     let
       declared = inputs.${name} or null;
-      lockPath = ../cmd + "/${name}/flake.lock";
+      lockPath = ../../cmd + "/${name}/flake.lock";
       subLock =
         if builtins.pathExists lockPath then builtins.fromJSON (builtins.readFile lockPath) else null;
       followsOk =
