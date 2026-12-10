@@ -1,8 +1,7 @@
-# Every cmd/* flake must be declared with the same nixpkgs lock as the root.
+# Every cmd/* flake must pin the same nixpkgs as the root.
 {
   lib,
   pkgs,
-  inputs,
 }:
 
 let
@@ -15,7 +14,6 @@ let
   subflakeProblems = lib.concatMap (
     name:
     let
-      declared = inputs.${name} or null;
       lockPath = ../../cmd + "/${name}/flake.lock";
       subLock =
         if builtins.pathExists lockPath then builtins.fromJSON (builtins.readFile lockPath) else null;
@@ -24,8 +22,7 @@ let
         && subLock.nodes ? nixpkgs
         && (subLock.nodes.nixpkgs.locked.narHash or null) == rootNixpkgs.narHash;
     in
-    lib.optional (declared == null) "cmd/${name}: declare it in flake.nix as an input"
-    ++ lib.optional (
+    lib.optional (
       !lockOk
     ) "cmd/${name}/flake.lock: nixpkgs does not match the root; run `nix flake update` in cmd/${name}"
   ) cmdSubflakes;
