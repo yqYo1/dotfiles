@@ -19,10 +19,7 @@
       url = "github:yqYo1/dsh-nix";
     };
     dsh-token-broker = {
-      # Path input so local edits are used; Cargo writes to the ignored /target/.
       url = "path:./cmd/dsh-token-broker";
-      # Match the root nixpkgs; checks.flake-lock-sync enforces this.
-      inputs.nixpkgs.follows = "nixpkgs";
     };
     agent-skills = {
       url = "github:Kyure-A/agent-skills-nix";
