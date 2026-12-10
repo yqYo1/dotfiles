@@ -126,7 +126,7 @@
         in
         {
           checks.flake-lock-sync = import ./nix/checks/flake-lock-sync.nix {
-            inherit lib pkgs inputs;
+            inherit lib pkgs;
           };
 
           apps = rec {
