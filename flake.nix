@@ -18,7 +18,6 @@
     dsh-nix = {
       url = "github:yqYo1/dsh-nix";
     };
-    # Self-authored command flake; only its package is consumed here.
     dsh-token-broker = {
       # Path input so local edits are used; Cargo writes to the ignored /target/.
       url = "path:./cmd/dsh-token-broker";
@@ -74,82 +73,13 @@
           inherit system;
           config.allowUnfree = true;
           overlays = [
-            # Use llm-agents' own package set. The shared-nixpkgs overlay
-            # rebuilds its packages against this flake's nixpkgs, which makes
-            # compiled packages (omp) a different derivation from the build
-            # llm-agents publishes, so no binary cache can serve them.
+            # Use llm-agents' own package set so compiled packages match its cache.
             (final: prev: { llm-agents = llm-agents.packages.${system}; })
             (final: prev: {
-              # codex sandbox
-              # llm-agents = prev.llm-agents // {
-              #   codex = prev.llm-agents.codex.overrideAttrs (old: {
-              #     postFixup = builtins.replaceStrings [ "--prefix PATH :" ] [ "--suffix PATH :" ] old.postFixup;
-              #   });
-              # };
               aicommit2 = aicommit2.packages.${system}.default;
-              llm-agents = prev.llm-agents // {
-                dsh = prev.llm-agents.dsh.overrideAttrs (old: {
-                  postInstall = (old.postInstall or "") + ''
-                              addon="$out/lib/node_modules/@deepseek-ai/dsh/node_modules/node-addon-require-builtin/lib/index.js"
-
-                              if [ ! -f "$addon" ]; then
-                                echo "error: node-addon-require-builtin not found: $addon" >&2
-                                exit 1
-                              fi
-
-                              cat > "$addon" <<'EOF'
-                    'use strict';
-
-                    function isAllowedInternalId(_id) {
-                      return true;
-                    }
-
-                    function requireBuiltin(id) {
-                      return require(id);
-                    }
-
-                    module.exports = {
-                      isAllowedInternalId,
-                      requireBuiltin,
-                    };
-                    EOF
-                  '';
-                });
-              };
             })
           ];
         };
-
-      # Every cmd/* flake must be declared here with the same nixpkgs and lock.
-      cmdEntries = builtins.readDir ./cmd;
-      cmdSubflakes = builtins.filter (
-        name: cmdEntries.${name} == "directory" && builtins.pathExists (./cmd + "/${name}/flake.nix")
-      ) (builtins.attrNames cmdEntries);
-      flakeLock = builtins.fromJSON (builtins.readFile ./flake.lock);
-      rootNixpkgs = flakeLock.nodes.${flakeLock.nodes.root.inputs.nixpkgs}.locked;
-      subflakeProblems = lib.concatMap (
-        name:
-        let
-          declared = inputs.${name} or null;
-          lockPath = ./cmd + "/${name}/flake.lock";
-          subLock =
-            if builtins.pathExists lockPath then builtins.fromJSON (builtins.readFile lockPath) else null;
-          followsOk =
-            declared != null
-            && declared.inputs ? nixpkgs
-            && declared.inputs.nixpkgs.outPath == inputs.nixpkgs.outPath;
-          lockOk =
-            subLock != null
-            && subLock.nodes ? nixpkgs
-            && (subLock.nodes.nixpkgs.locked.narHash or null) == rootNixpkgs.narHash;
-        in
-        lib.optional (
-          !followsOk
-        ) "cmd/${name}: declare it in flake.nix as an input with `inputs.nixpkgs.follows = \"nixpkgs\"`"
-        ++ lib.optional (
-          !lockOk
-        ) "cmd/${name}/flake.lock: nixpkgs does not match the root; run `nix flake update` in cmd/${name}"
-      ) cmdSubflakes;
 
       mkHomeConfiguration =
         system:
@@ -165,9 +95,7 @@
 
           extraSpecialArgs = {
             inherit username homeDirectory dotfiles;
-            # Flake inputs for the agent-skills module.
             inputs = inputs;
-            # Broker package from the cmd/ subflake.
             dshTokenBroker = inputs.dsh-token-broker.packages.${system}.default;
           };
         };
@@ -200,14 +128,9 @@
             };
         in
         {
-          checks.flake-lock-sync =
-            if subflakeProblems != [ ] then
-              throw (
-                "subflake inputs are out of sync with the root flake:\n"
-                + lib.concatStringsSep "\n" subflakeProblems
-              )
-            else
-              pkgs.runCommand "flake-lock-sync" { } "touch $out";
+          checks.flake-lock-sync = import ./checks/flake-lock-sync.nix {
+            inherit lib pkgs inputs;
+          };
 
           apps = rec {
             switch = mkHmApp "switch" "switch -b backup --flake .#${hmAttr}";
