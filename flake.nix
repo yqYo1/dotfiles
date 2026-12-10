@@ -172,7 +172,7 @@
 
           extraSpecialArgs = {
             inherit username homeDirectory dotfiles;
-            # nix/apps/agent-skills.nix reads the agent-skills library and the skill
+            # nix/agent-skills/default.nix reads the agent-skills library and the skill
             # catalog sources (all flake inputs) from this.
             inputs = inputs;
             # The broker is an independent flake under cmd/; this flake only
