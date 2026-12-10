@@ -10,6 +10,8 @@
 }:
 
 let
+  caches = import ./caches.nix;
+
   localZshEnv = "${config.home.homeDirectory}/.zshenv.local";
   localZshRc = "${config.home.homeDirectory}/.zshrc.local";
   zshCompletionDir = "${config.xdg.dataHome}/zsh/site-functions";
@@ -51,6 +53,17 @@ in
   home.homeDirectory = homeDirectory;
   home.stateVersion = "26.11";
   news.display = "silent";
+
+  # Nix ignores a flake's `nixConfig`, so the caches are trusted through the
+  # user's nix.conf. This assumes the user is in `trusted-users`; the installer
+  # in README adds that.
+  nix = {
+    package = pkgs.nix;
+    settings = {
+      extra-substituters = caches.substituters;
+      extra-trusted-public-keys = caches.trustedPublicKeys;
+    };
+  };
 
   home.packages = with pkgs; [
     actionlint
