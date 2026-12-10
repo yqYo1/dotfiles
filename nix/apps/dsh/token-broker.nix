@@ -9,6 +9,17 @@
 let
   cfg = config.services.dshWeb;
   helpers = import ./helpers.nix { inherit config lib pkgs; };
+
+  start = pkgs.writeShellScript "dsh-token-broker-start" ''
+    set -eu
+    host=$(${helpers.tailscaleAddress})
+    if [ -z "$host" ]; then
+      echo "dsh-token-broker: ${cfg.tailscaleInterface} has no ${cfg.tailscaleFamily} address" >&2
+      exit 1
+    fi
+    export DSH_BROKER_HOST="$host"
+    exec ${dshTokenBroker}/bin/dsh-token-broker
+  '';
 in
 {
   config = lib.mkIf cfg.enable {
@@ -32,7 +43,7 @@ in
         Type = "simple";
         EnvironmentFile = cfg.brokerEnvironmentFile;
         Environment = helpers.brokerEnvironment;
-        ExecStart = "${dshTokenBroker}/bin/dsh-token-broker";
+        ExecStart = "${start}";
         Restart = "on-failure";
         RestartSec = 3;
         MemoryMax = "64M";

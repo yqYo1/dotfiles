@@ -8,14 +8,27 @@
 let
   cfg = config.services.dshWeb;
   helpers = import ./helpers.nix { inherit config lib pkgs; };
+
+  start = pkgs.writeShellScript "dsh-web-start" ''
+    set -eu
+    host=$(${helpers.tailscaleAddress})
+    if [ -z "$host" ]; then
+      echo "dsh-web: ${cfg.tailscaleInterface} has no ${cfg.tailscaleFamily} address" >&2
+      exit 1
+    fi
+    exec ${cfg.dshPackage}/bin/dsh web --no-open \
+      --host "$host" \
+      --port ${toString cfg.port} \
+      --public-url ${lib.escapeShellArg helpers.publicUrl}${
+        lib.concatMapStrings (
+          trustedHost: " --trusted-host ${lib.escapeShellArg trustedHost}"
+        ) helpers.trustedHosts
+      }${lib.concatMapStrings (arg: " ${lib.escapeShellArg arg}") cfg.extraArgs}
+  '';
 in
 {
   config = lib.mkIf cfg.enable {
     assertions = [
-      {
-        assertion = cfg.host != "";
-        message = "services.dshWeb.host must be set to a concrete local tailnet IP.";
-      }
       {
         assertion = cfg.publicHost != "";
         message = "services.dshWeb.publicHost must be set to the browser-facing FQDN.";
@@ -33,7 +46,7 @@ in
 
       Service = {
         Type = "simple";
-        ExecStart = lib.escapeShellArgs helpers.dshArgs;
+        ExecStart = "${start}";
         WorkingDirectory = "%h";
         Environment = [
           "DSH_HOME=%h/.dsh"
