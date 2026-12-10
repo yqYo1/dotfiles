@@ -1,4 +1,4 @@
-# Binary caches this configuration uses. `nix/home.nix` turns them into the
+# Binary caches this configuration uses. `default.nix` turns them into the
 # user's nix.conf, so they only need to be listed here.
 #
 # The `yqyo1` cache proxies the `nix-community` and `devenv` caches, so Cachix

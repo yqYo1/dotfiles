@@ -127,7 +127,7 @@
 
           extraSpecialArgs = {
             inherit username homeDirectory dotfiles;
-            # nix/agent-skills.nix reads the agent-skills library and the skill
+            # nix/apps/agent-skills.nix reads the agent-skills library and the skill
             # catalog sources (all flake inputs) from this.
             inputs = inputs;
           };

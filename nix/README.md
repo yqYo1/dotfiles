@@ -4,8 +4,15 @@ Home Manager configuration for this profile.
 
 ## Layout
 
-- `home.nix` — entry point: packages, programs, shell, editor, services.
-- `agent-skills.nix` — declarative Agent Skills, imported by `home.nix`.
+- `home.nix` — entry point: user identity, state version, `home.packages`, imports `apps/` and `base/`.
+- `apps/` — one file (or folder) per application; all `programs.*`, `services.*`
+  and `home.*` settings for that application live together. Contains `shell/`
+  (zsh/bash, aliases, session variables, completions), `catppuccin.nix`
+  (theme wiring), and `xdg.nix` (XDG config entries).
+- `agent-skills/` — declarative Agent Skills.
+- `base/` — foundational settings and helpers: binary caches written to the
+  user `nix.conf`, and `config-entries.nix` for turning repository
+  subdirectories into config-file entries.
 - `../skills/` — skills authored in this repository, at the repository root
   rather than under `nix/` so the source tree reads as skills first. The path is
   not one of the directories agents scan for project skills (`.claude/skills`,
@@ -18,7 +25,7 @@ Home Manager configuration for this profile.
 
 Agent Skills (`SKILL.md` directories) are managed with
 [agent-skills-nix](https://github.com/Kyure-A/agent-skills-nix) through
-`programs.agent-skills` in `agent-skills.nix`.
+`programs.agent-skills` in `agent-skills/default.nix`.
 
 ### Sources
 
@@ -199,7 +206,7 @@ nix run .#switch
    `nix run .#switch` without any list edit.
 2. Third-party catalog: add the repository as a `flake = false` input and declare
    a source such as `{ path = inputs."<input>"; subdir = "skills"; }` in
-   `agent-skills.nix`, then add its name to `skills.enableAll`.
+   `agent-skills/default.nix`, then add its name to `skills.enableAll`.
 3. Apply with `nix run .#switch`.
 
 ### Verify
