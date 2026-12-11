@@ -97,7 +97,7 @@ http:
           - "you:$apr1$..."
 ```
 
-The Headscale policy must allow Traefik to reach the DSH host on both ports.
+The Headscale policy must allow Traefik to reach the DSH host on port 30304.
 This is the grants form (Headscale's current syntax; the legacy `acls` form
 needs `"action": "accept"` and ports in `dst` instead):
 
@@ -109,7 +109,7 @@ needs `"action": "accept"` and ports in `dst` instead):
 }
 ```
 
-Restrict the DSH host firewall to the Traefik tailnet address on those ports.
+Restrict the DSH host firewall to the Traefik tailnet address on that port.
 `dsh-auth` is the real user gate; the broker secret only protects the
 Traefik-to-broker header. Do not expose the broker port to clients.
 
