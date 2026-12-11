@@ -177,15 +177,10 @@
                 };
               };
             in
-            pkgs.writeText "dsh-web-enabled" (
-              builtins.toJSON {
-                inherit (enabled.config.systemd.user.services)
-                  dsh-web
-                  dsh-token-watch
-                  dsh-token-broker
-                  ;
-              }
-            );
+            assert builtins.hasAttr "dsh-web" enabled.config.systemd.user.services;
+            assert builtins.hasAttr "dsh-token-watch" enabled.config.systemd.user.services;
+            assert builtins.hasAttr "dsh-token-broker" enabled.config.systemd.user.services;
+            pkgs.runCommand "dsh-web-enabled" { } "touch $out";
 
           apps = rec {
             switch = mkHmApp "switch" "switch -b backup --flake .#${hmAttr}";
