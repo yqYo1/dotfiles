@@ -11,11 +11,11 @@ let
 
   start = pkgs.writeShellScript "dsh-web-start" ''
     set -eu
-    host=$(${helpers.tailscaleAddress})
-    if [ -z "$host" ]; then
-      echo "dsh-web: ${cfg.tailscaleInterface} has no ${cfg.tailscaleFamily} address" >&2
-      exit 1
-    fi
+    runtime="''${DSH_RUNTIME_DIR:?}"
+    host="127.$((RANDOM % 254 + 1)).$((RANDOM % 254 + 1)).$((RANDOM % 254 + 1))"
+    mkdir -p "$runtime"
+    printf '%s\n' "$host" > "$runtime/loopback"
+    chmod 600 "$runtime/loopback"
     exec ${cfg.dshPackage}/bin/dsh web --no-open \
       --host "$host" \
       --port ${toString cfg.port} \
@@ -47,17 +47,17 @@ in
       Service = {
         Type = "simple";
         ExecStart = "${start}";
+        RuntimeDirectory = "dsh-web";
+        RuntimeDirectoryMode = "0700";
         WorkingDirectory = "%h";
         Environment = [
           "DSH_HOME=%h/.dsh"
+          "DSH_RUNTIME_DIR=%t/dsh-web"
           "PATH=${config.home.profileDirectory}/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin"
         ];
         Restart = "on-failure";
         RestartSec = 5;
         TimeoutStopSec = 30;
-      }
-      // lib.optionalAttrs cfg.waitForTailscale {
-        ExecStartPre = "${helpers.waitForTailscale}";
       };
 
       Install.WantedBy = [ "default.target" ];

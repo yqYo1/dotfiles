@@ -7,7 +7,8 @@ Each entry is a separate application with its own flake (`flake.nix`,
 consumes it as a path input and only passes the package to the Home Manager
 module; it does not define the build.
 
-- `dsh-token-broker/` — mints DSH's browser cookie behind Traefik; used by
+- `dsh-token-broker/` — reverse-proxies tailnet-bound DSH Web, mints the
+  browser cookie, and forwards every request to the loopback DSH; used by
   `nix/apps/dsh/`.
 
 ## Adding an entry

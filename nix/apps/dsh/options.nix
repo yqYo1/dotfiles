@@ -19,13 +19,7 @@
     port = lib.mkOption {
       type = lib.types.port;
       default = 3080;
-      description = "DSH Web listen port.";
-    };
-
-    brokerPort = lib.mkOption {
-      type = lib.types.port;
-      default = 3081;
-      description = "Token broker listen port.";
+      description = "Port shared by DSH on a loopback address and by the broker on the tailnet address.";
     };
 
     dshPackage = lib.mkOption {
@@ -65,7 +59,7 @@
     waitForTailscale = lib.mkOption {
       type = lib.types.bool;
       default = true;
-      description = "Wait for the tailnet address before starting DSH and the broker.";
+      description = "Wait for the tailnet address before starting the broker.";
     };
 
     extraTrustedHosts = lib.mkOption {
