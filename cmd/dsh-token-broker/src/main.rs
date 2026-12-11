@@ -65,8 +65,14 @@ impl Config {
         if upstream.scheme() != "http" {
             return Err("DSH_UPSTREAM must be an http:// URL; the broker does not link TLS".into());
         }
-        if upstream.host_str().is_none() {
-            return Err("DSH_UPSTREAM must include a host".into());
+        let upstream_host = upstream
+            .host_str()
+            .ok_or_else(|| "DSH_UPSTREAM must include a host".to_string())?;
+        let upstream_ip: std::net::IpAddr = upstream_host
+            .parse()
+            .map_err(|_| "DSH_UPSTREAM must use a literal loopback IP address".to_string())?;
+        if !upstream_ip.is_loopback() {
+            return Err("DSH_UPSTREAM must point at a loopback address".into());
         }
 
         let public_host = env::var("DSH_PUBLIC_HOST")
@@ -254,8 +260,8 @@ fn with_secure(value: HeaderValue, enabled: bool) -> HeaderValue {
     HeaderValue::from_str(&format!("{text}; Secure")).unwrap_or(value)
 }
 
-fn secure_cookies(headers: &mut HeaderMap) {
-    if !headers.contains_key(header::SET_COOKIE) {
+fn secure_cookies(headers: &mut HeaderMap, enabled: bool) {
+    if !enabled || !headers.contains_key(header::SET_COOKIE) {
         return;
     }
     let values: Vec<HeaderValue> = headers
@@ -367,10 +373,10 @@ async fn require_secret(
     if !secret_matches(request.headers(), &app.config.secret_digest) {
         return text(StatusCode::FORBIDDEN, "forbidden");
     }
+    let mut request = request;
+    request.headers_mut().remove(SECRET_HEADER);
     let mut response = next.run(request).await;
-    if app.config.add_secure {
-        secure_cookies(response.headers_mut());
-    }
+    secure_cookies(response.headers_mut(), app.config.add_secure);
     response
 }
 
@@ -547,6 +553,16 @@ mod tests {
     async fn upstream(mode: &'static str, exchanges: Arc<AtomicUsize>) -> SocketAddr {
         let app = Router::new()
             .route("/asset", get(|| async { "asset" }))
+            .route(
+                "/secret",
+                get(|request: Request<Body>| async move {
+                    if request.headers().contains_key(SECRET_HEADER) {
+                        "present"
+                    } else {
+                        "absent"
+                    }
+                }),
+            )
             .route(
                 "/connect",
                 get(|| async {
@@ -837,5 +853,25 @@ mod tests {
             .to_str()
             .unwrap();
         assert!(cookie.ends_with("; Secure"), "cookie: {cookie}");
+    }
+
+    #[tokio::test]
+    async fn does_not_forward_the_broker_secret_to_dsh() {
+        let exchanges = Arc::new(AtomicUsize::new(0));
+        let upstream = upstream("ok", exchanges).await;
+        let app = Arc::new(App {
+            config: config(upstream, token_file(), 1024),
+            client: http_client().unwrap(),
+        });
+        let addr = serve(app).await;
+
+        let response = reqwest::Client::new()
+            .get(format!("http://{addr}/secret"))
+            .header(SECRET_HEADER, "secret")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.text().await.unwrap(), "absent");
     }
 }

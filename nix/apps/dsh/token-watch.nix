@@ -42,7 +42,7 @@ in
         PrivateTmp = true;
         ProtectSystem = "strict";
         ProtectHome = "read-only";
-        ReadWritePaths = [ "${config.home.homeDirectory}/.dsh" ];
+        ReadWritePaths = [ (builtins.dirOf cfg.tokenFile) ];
         ProtectKernelTunables = true;
         ProtectControlGroups = true;
         RestrictAddressFamilies = [ "AF_UNIX" ];
