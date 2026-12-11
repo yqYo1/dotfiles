@@ -8,7 +8,7 @@
     ./codex.nix
     ./xdg.nix
     ./direnv.nix
-    ./dsh.nix
+    ./dsh
     ./eza.nix
     ./lazygit.nix
     ./nh.nix

@@ -1,0 +1,5 @@
+{ ... }:
+
+{
+  programs.dsh.enable = true;
+}

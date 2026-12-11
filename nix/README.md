@@ -8,11 +8,15 @@ Home Manager configuration for this profile.
 - `apps/` — one file (or folder) per application; all `programs.*`, `services.*`
   and `home.*` settings for that application live together. Contains `shell/`
   (zsh/bash, aliases, session variables, completions), `catppuccin.nix`
-  (theme wiring), and `xdg.nix` (XDG config entries).
+  (theme wiring), `xdg.nix` (XDG config entries), and `dsh/` (the dsh
+  program plus the optional tailnet web services).
 - `agent-skills/` — declarative Agent Skills.
+- `checks/` — flake-level checks, such as the `cmd/*` lock consistency check.
 - `base/` — foundational settings and helpers: binary caches written to the
   user `nix.conf`, and `config-entries.nix` for turning repository
   subdirectories into config-file entries.
+- `../cmd/` — self-authored commands with their own flakes; the dotfiles
+  flake consumes them as path inputs and does not define their builds.
 - `../skills/` — skills authored in this repository, at the repository root
   rather than under `nix/` so the source tree reads as skills first. The path is
   not one of the directories agents scan for project skills (`.claude/skills`,

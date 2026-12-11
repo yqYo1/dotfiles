@@ -18,6 +18,9 @@
     dsh-nix = {
       url = "github:yqYo1/dsh-nix";
     };
+    dsh-token-broker = {
+      url = "path:./cmd/dsh-token-broker";
+    };
     agent-skills = {
       url = "github:Kyure-A/agent-skills-nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -67,54 +70,16 @@
           inherit system;
           config.allowUnfree = true;
           overlays = [
-            # Use llm-agents' own package set. The shared-nixpkgs overlay
-            # rebuilds its packages against this flake's nixpkgs, which makes
-            # compiled packages (omp) a different derivation from the build
-            # llm-agents publishes, so no binary cache can serve them.
+            # Use llm-agents' own package set so compiled packages match its cache.
             (final: prev: { llm-agents = llm-agents.packages.${system}; })
             (final: prev: {
-              # codex sandbox
-              # llm-agents = prev.llm-agents // {
-              #   codex = prev.llm-agents.codex.overrideAttrs (old: {
-              #     postFixup = builtins.replaceStrings [ "--prefix PATH :" ] [ "--suffix PATH :" ] old.postFixup;
-              #   });
-              # };
               aicommit2 = aicommit2.packages.${system}.default;
-              llm-agents = prev.llm-agents // {
-                dsh = prev.llm-agents.dsh.overrideAttrs (old: {
-                  postInstall = (old.postInstall or "") + ''
-                              addon="$out/lib/node_modules/@deepseek-ai/dsh/node_modules/node-addon-require-builtin/lib/index.js"
-
-                              if [ ! -f "$addon" ]; then
-                                echo "error: node-addon-require-builtin not found: $addon" >&2
-                                exit 1
-                              fi
-
-                              cat > "$addon" <<'EOF'
-                    'use strict';
-
-                    function isAllowedInternalId(_id) {
-                      return true;
-                    }
-
-                    function requireBuiltin(id) {
-                      return require(id);
-                    }
-
-                    module.exports = {
-                      isAllowedInternalId,
-                      requireBuiltin,
-                    };
-                    EOF
-                  '';
-                });
-              };
             })
           ];
         };
 
       mkHomeConfiguration =
-        system:
+        system: extraModules:
         home-manager.lib.homeManagerConfiguration {
           pkgs = mkPkgs system;
 
@@ -123,13 +88,13 @@
             catppuccin.homeModules.catppuccin
             dsh-nix.homeManagerModules.dsh
             inputs.agent-skills.homeManagerModules.default
-          ];
+          ]
+          ++ extraModules;
 
           extraSpecialArgs = {
             inherit username homeDirectory dotfiles;
-            # nix/apps/agent-skills.nix reads the agent-skills library and the skill
-            # catalog sources (all flake inputs) from this.
             inputs = inputs;
+            dshTokenBroker = inputs.dsh-token-broker.packages.${system}.default;
           };
         };
     in
@@ -161,6 +126,62 @@
             };
         in
         {
+          checks.flake-lock-sync = import ./nix/checks/flake-lock-sync.nix {
+            inherit lib pkgs;
+          };
+
+          # Exercise the enabled DSH Web path with a minimal Home Manager
+          # configuration: the default home.nix keeps it disabled, so this is
+          # the only place the units are evaluated. Disable the templates to
+          # avoid materialising DSH profiles during the check.
+          checks.dsh-web-enabled =
+            let
+              enabled = home-manager.lib.homeManagerConfiguration {
+                pkgs = mkPkgs system;
+                modules = [
+                  "${home-manager}/modules/systemd.nix"
+                  dsh-nix.homeManagerModules.dsh
+                  ./nix/apps/dsh/options.nix
+                  ./nix/apps/dsh/program.nix
+                  ./nix/apps/dsh/web.nix
+                  ./nix/apps/dsh/token-watch.nix
+                  ./nix/apps/dsh/token-broker.nix
+                  ./nix/apps/dsh/service.nix
+                  {
+                    home.username = "ci";
+                    home.homeDirectory = "/home/ci";
+                    home.stateVersion = "26.11";
+                    programs.dsh.templates =
+                      lib.genAttrs
+                        [
+                          "web"
+                          "headless"
+                          "sdk"
+                          "sdk-minimal"
+                          "acp"
+                        ]
+                        (_: {
+                          enable = false;
+                        });
+                    services.dshWeb.enable = true;
+                  }
+                ];
+                extraSpecialArgs = {
+                  inherit
+                    username
+                    homeDirectory
+                    dotfiles
+                    inputs
+                    ;
+                  dshTokenBroker = inputs.dsh-token-broker.packages.${system}.default;
+                };
+              };
+            in
+            assert builtins.hasAttr "dsh-web" enabled.config.systemd.user.services;
+            assert builtins.hasAttr "dsh-token-watch" enabled.config.systemd.user.services;
+            assert builtins.hasAttr "dsh-token-broker" enabled.config.systemd.user.services;
+            pkgs.runCommand "dsh-web-enabled" { } "touch $out";
+
           apps = rec {
             switch = mkHmApp "switch" "switch -b backup --flake .#${hmAttr}";
             build = mkHmApp "build" "build --flake .#${hmAttr}";
@@ -174,7 +195,7 @@
         let
           system = lib.removePrefix "${username}-" name;
         in
-        mkHomeConfiguration system
+        mkHomeConfiguration system [ ]
       );
     };
 }

@@ -24,9 +24,12 @@
 /lazygit/state.yml
 /rye/env
 /rye/*/*
+/target/
 
 ## Nix
 result
 result-*
 repl-result-*
 gcroot/
+
+/cmd/*/target/

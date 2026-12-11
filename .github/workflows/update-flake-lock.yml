@@ -52,10 +52,41 @@ jobs:
           # waiting update does not go BEHIND while main advances.
           git checkout -B "$branch" origin/main
           nix flake update
-          if git diff --quiet -- flake.lock; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
+          # Subflakes pin their own nixpkgs for standalone builds; refresh them
+          # in the same commit so the flake-lock-sync check keeps passing.
+          for flake in cmd/*/flake.nix; do
+            [ -e "$flake" ] || continue
+            (cd "$(dirname "$flake")" && nix flake update)
+          done
+          # The root and subflake updates can resolve different channel builds;
+          # pin every subflake lock to the root's locked nixpkgs so the
+          # flake-lock-sync check always sees the same revision.
+          python3 - <<'PY_ALIGN'
+          import glob, json
+          root = json.load(open("flake.lock"))
+          root_node = root["nodes"][root["nodes"]["root"]["inputs"]["nixpkgs"]]
+          for path in glob.glob("cmd/*/flake.lock"):
+              data = json.load(open(path))
+              nodes = data.get("nodes", {})
+              if "nixpkgs" in nodes:
+                  nodes["nixpkgs"]["locked"] = root_node["locked"]
+                  with open(path, "w") as lock:
+                      json.dump(data, lock, indent=2)
+                      lock.write("\n")
+          PY_ALIGN
+          # Refresh each root path-input mapping after the aligned locks;
+          # `nix flake lock` alone leaves an existing mapping untouched.
+          for flake in cmd/*/flake.nix; do
+            [ -e "$flake" ] || continue
+            name=$(basename "$(dirname "$flake")")
+            nix flake lock --update-input "$name"
+          done
+          # `git diff` misses a lock file created by a new subflake; check the
+          # worktree status so an untracked lock is committed too.
+          if git status --porcelain | grep -q .; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Open or update PR, wait for CI, and merge
@@ -65,14 +96,14 @@ jobs:
         run: |
           set -euo pipefail
           branch=automation/update-flake-lock
-          git add flake.lock
+          git add flake.lock cmd
           git commit -m "chore(flake): update locked inputs"
           git push --force-with-lease origin "HEAD:refs/heads/${branch}"
           pr=$(gh pr list --head "$branch" --json number --jq '.[0].number // empty')
           if [ -z "$pr" ]; then
             url=$(gh pr create --head "$branch" --base main \
               --title "chore(flake): update locked inputs" \
-              --body "Automated update of every input in flake.lock. The workflow approves its own pull_request run and merges once the required checks pass.")
+              --body "Automated update of every input in flake.lock and in each cmd/*/flake.lock. The workflow approves its own pull_request run and merges once the required checks pass.")
             pr=${url##*/}
           fi
 
@@ -111,6 +142,30 @@ jobs:
           if [ "${state:-}" != "success" ]; then
             echo "CI failed; leaving PR #${pr} open" >&2
             exit 1
+          fi
+          # cmd-cache is triggered by every cmd/*/flake.lock change; do not let
+          # the lock PR merge if the broker or another cmd flake fails.
+          if git diff --name-only origin/main...HEAD | grep -q '^cmd/'; then
+            state=""
+            for _ in $(seq 1 240); do
+              runs=$(gh run list --workflow cmd-cache --branch "$branch"                 --event pull_request --limit 20                 --json databaseId,headSha,status,conclusion)
+              selected=$(printf '%s' "$runs" | jq -c --arg sha "$head"                 '[.[] | select(.headSha == $sha)] | sort_by(.databaseId) | last // null')
+              if [ "$selected" = "null" ]; then
+                sleep 5
+                continue
+              fi
+              status=$(printf '%s' "$selected" | jq -r .status)
+              conclusion=$(printf '%s' "$selected" | jq -r .conclusion)
+              if [ "$status" = "completed" ]; then
+                state="$conclusion"
+                break
+              fi
+              sleep 10
+            done
+            if [ "${state:-}" != "success" ]; then
+              echo "cmd-cache failed; leaving PR #${pr} open" >&2
+              exit 1
+            fi
           fi
           gh pr merge "$pr" --squash --delete-branch
 
