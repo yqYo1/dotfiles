@@ -30,7 +30,7 @@ use axum::http::header::{self, HeaderMap, HeaderName, HeaderValue};
 use axum::http::{Response, StatusCode};
 use axum::middleware::{self, Next};
 use axum::routing::get;
-use axum_reverse_proxy::ReverseProxy;
+use axum_reverse_proxy::{HostBehaviour, ProxyPolicy, ReverseProxy};
 use reqwest::Url;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
@@ -357,7 +357,16 @@ async fn require_secret(
 
 fn router(app: Arc<App>) -> Router {
     let upstream = app.config.upstream.to_string();
-    let proxy = ReverseProxy::new("/", &upstream);
+    let public_scheme = if app.config.add_secure {
+        "https"
+    } else {
+        "http"
+    };
+    let policy = ProxyPolicy::new()
+        .with_host_behaviour(HostBehaviour::Preserve)
+        .with_public_scheme(public_scheme)
+        .with_upstream_timeout(Duration::from_secs(30));
+    let proxy = ReverseProxy::new("/", &upstream).with_policy(policy);
     Router::new()
         .route("/", get(index))
         .route("/index.html", get(index))
@@ -519,6 +528,17 @@ mod tests {
     async fn upstream(mode: &'static str, exchanges: Arc<AtomicUsize>) -> SocketAddr {
         let app = Router::new()
             .route("/asset", get(|| async { "asset" }))
+            .route(
+                "/host",
+                get(|request: Request<Body>| async move {
+                    request
+                        .headers()
+                        .get(header::HOST)
+                        .and_then(|value| value.to_str().ok())
+                        .unwrap_or("missing")
+                        .to_string()
+                }),
+            )
             .route(
                 "/",
                 get(move |request: Request<Body>| {
@@ -741,5 +761,26 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn preserves_the_client_host_for_the_upstream() {
+        let exchanges = Arc::new(AtomicUsize::new(0));
+        let upstream = upstream("ok", exchanges).await;
+        let app = Arc::new(App {
+            config: config(upstream, token_file(), 1024),
+            client: http_client().unwrap(),
+        });
+        let addr = serve(app).await;
+
+        let response = reqwest::Client::new()
+            .get(format!("http://{addr}/host"))
+            .header(SECRET_HEADER, "secret")
+            .header(header::HOST, "dsh.yqyoi.dev")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.text().await.unwrap(), "dsh.yqyoi.dev");
     }
 }
