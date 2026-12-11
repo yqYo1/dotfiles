@@ -66,17 +66,8 @@ broker forwards to DSH. Keep
 ```yaml
 http:
   routers:
-    dsh-root:
-      rule: "Host(`dsh.yqyoi.dev`) && (Path(`/`) || Path(`/index.html`))"
-      priority: 100
-      entryPoints: [websecure]
-      middlewares: [dsh-auth, dsh-broker-header]
-      service: dsh-token-broker
-      tls: { certResolver: le }
-
     dsh:
       rule: "Host(`dsh.yqyoi.dev`)"
-      priority: 10
       entryPoints: [websecure]
       middlewares: [dsh-auth, dsh-broker-header]
       service: dsh-token-broker

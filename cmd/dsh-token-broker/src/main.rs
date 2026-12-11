@@ -323,6 +323,20 @@ fn relay(upstream: Upstream, add_secure: bool) -> Response<Body> {
 }
 
 async fn index(State(app): State<Arc<App>>, request: Request<Body>) -> Response<Body> {
+    let uri = request.uri().clone();
+    let query = uri
+        .query()
+        .unwrap_or_default()
+        .split('&')
+        .filter(|part| !part.is_empty() && !part.starts_with("token="))
+        .collect::<Vec<_>>()
+        .join("&");
+    let validation_path = if query.is_empty() {
+        "/".to_string()
+    } else {
+        format!("/?{query}")
+    };
+
     let cookie = request
         .headers()
         .get(header::COOKIE)
@@ -332,7 +346,7 @@ async fn index(State(app): State<Arc<App>>, request: Request<Body>) -> Response<
     // Any cookie is validated as-is. Depending on a cookie name would turn a
     // rename upstream into an endless 303 loop.
     if let Some(cookie) = cookie.as_deref() {
-        match app.fetch("/", Some(cookie)).await {
+        match app.fetch(&validation_path, Some(cookie)).await {
             Ok(upstream) if upstream.status != StatusCode::UNAUTHORIZED => {
                 return relay(upstream, app.config.add_secure);
             }
@@ -359,7 +373,12 @@ async fn index(State(app): State<Arc<App>>, request: Request<Body>) -> Response<
         return text(StatusCode::SERVICE_UNAVAILABLE, "token unavailable");
     }
 
-    match app.fetch(&format!("/?token={token}"), None).await {
+    let exchange_path = if query.is_empty() {
+        format!("/?token={token}")
+    } else {
+        format!("/?{query}&token={token}")
+    };
+    match app.fetch(&exchange_path, None).await {
         Ok(upstream) => relay(upstream, app.config.add_secure),
         Err(error) => error.response(),
     }
@@ -591,7 +610,8 @@ mod tests {
                     async move {
                         let has_cookie = request.headers().contains_key(header::COOKIE);
                         let query = request.uri().query().unwrap_or_default();
-                        if query.starts_with("token=") {
+                        let has_token = query.split('&').any(|part| part.starts_with("token="));
+                        if has_token {
                             exchanges.fetch_add(1, Ordering::SeqCst);
                             return Response::builder()
                                 .status(StatusCode::SEE_OTHER)
@@ -600,6 +620,7 @@ mod tests {
                                     header::SET_COOKIE,
                                     "dsh-auth-x=securevalue; Path=/; HttpOnly",
                                 )
+                                .header("x-query", query)
                                 .body(Body::from(""))
                                 .unwrap();
                         }
@@ -873,5 +894,30 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.text().await.unwrap(), "absent");
+    }
+
+    #[tokio::test]
+    async fn preserves_the_index_query_string() {
+        let exchanges = Arc::new(AtomicUsize::new(0));
+        let upstream = upstream("ok", exchanges.clone()).await;
+        let app = Arc::new(App {
+            config: config(upstream, token_file(), 1024),
+            client: http_client().unwrap(),
+        });
+        let addr = serve(app).await;
+
+        let response = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap()
+            .get(format!("http://{addr}/?app=x"))
+            .header(SECRET_HEADER, "secret")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        let query = response.headers().get("x-query").unwrap().to_str().unwrap();
+        assert!(query.contains("app=x"), "query: {query}");
+        assert_eq!(exchanges.load(Ordering::SeqCst), 1);
     }
 }
