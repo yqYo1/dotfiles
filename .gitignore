@@ -31,3 +31,5 @@ result
 result-*
 repl-result-*
 gcroot/
+
+/cmd/*/target/

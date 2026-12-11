@@ -39,7 +39,11 @@ in
       Unit = {
         Description = "DeepSeek Harness Web";
         After = [ "network-online.target" ];
-        Wants = [ "network-online.target" ];
+        Wants = [
+          "network-online.target"
+          "dsh-token-broker.service"
+          "dsh-token-watch.service"
+        ];
         StartLimitIntervalSec = 300;
         StartLimitBurst = 10;
       };

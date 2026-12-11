@@ -29,15 +29,16 @@ ingress: it proxies every request to DSH and handles the index token exchange.
 ```nix
 services.dshWeb = {
   enable = true;
-  publicHost = "dsh.yqyoi.dev";   # the browser-facing authority
-  # port = 30304;  # managed in service.nix
+  publicHost = "dsh.yqyoi.dev";   # override if the authority differs
+  # port = 30304;                 # default from service.nix; override if needed
   # publicHttps = true;
 };
 ```
 
 The module is disabled by default. The broker bind address is read from
 `tailscale0` (IPv4 `inet` by default) when the service starts; DSH binds a
-random `127.0.0.0/8` address chosen on each start. Only `publicHost` is required.
+random `127.0.0.0/8` address chosen on each start. `port` and `publicHost` are
+`mkDefault` values, so a host module can override them.
 
 Create the broker environment file with mode 0600. It contains the shared
 Traefik-to-broker secret; the module supplies the rest of the broker's
@@ -57,7 +58,9 @@ sudo loginctl enable-linger "$USER"
 
 ## Traefik
 
-Traefik routes every request to the broker; the broker forwards to DSH. Keep
+Create a DNS record for `dsh.yqyoi.dev` pointing at the Traefik host; the
+`certResolver` below needs it. Traefik routes every request to the broker; the
+broker forwards to DSH. Keep
 `passHostHeader: true`; DSH's Host/Origin fence requires the public authority.
 
 ```yaml
@@ -82,7 +85,7 @@ http:
   services:
     dsh-token-broker:
       loadBalancer:
-        servers: [{ url: "http://100.64.0.10:30304" }]
+        servers: [{ url: "http://<dsh-tailnet-ip>:30304" }]
         passHostHeader: true
 
   middlewares:
@@ -97,28 +100,33 @@ http:
           - "you:$apr1$..."
 ```
 
-The Headscale policy must allow Traefik to reach the DSH host on port 30304.
-This is the grants form (Headscale's current syntax; the legacy `acls` form
-needs `"action": "accept"` and ports in `dst` instead):
+The DSH host must carry `tag:dsh` and the Traefik host `tag:traefik`. The
+Headscale policy must allow Traefik to reach the DSH host on port 30304. This
+is the grants form (Headscale's current syntax; the legacy `acls` form needs
+`"action": "accept"` and ports in `dst` instead):
 
 ```json
 {
   "grants": [
-    { "src": ["tag:traefik"], "dst": ["tag:dsh"], "ip": ["30304"] }
+    { "src": ["tag:traefik"], "dst": ["tag:dsh"], "ip": ["tcp:30304"] }
   ]
 }
 ```
 
-Restrict the DSH host firewall to the Traefik tailnet address on that port.
-`dsh-auth` is the real user gate; the broker secret only protects the
-Traefik-to-broker header. Do not expose the broker port to clients.
+The broker binds only the tailnet address; the loopback DSH needs no inbound
+rule. Restrict the DSH host firewall to the Traefik tailnet address on
+`tcp/30304`, for example with an `nft` rule equivalent to allowing
+`<traefik-tailnet-ip>` to `tcp dport 30304`. `dsh-auth` is the real user gate;
+the broker secret only protects the Traefik-to-broker header. Do not expose the
+broker port to clients.
 
 ## Verify
 
 ```sh
 # On the Traefik host
-curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DSH-Token-Broker: <secret>' http://100.64.0.10:30304/manifest.webmanifest
-curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DSH-Token-Broker: <secret>' -H 'Host: dsh.yqyoi.dev' http://100.64.0.10:30304/
+DSH_IP=$(ip -4 -o addr show dev tailscale0 | awk '{print $4}' | cut -d/ -f1)
+curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DSH-Token-Broker: <secret>' -H 'Host: dsh.yqyoi.dev' "http://$DSH_IP:30304/manifest.webmanifest"
+curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DSH-Token-Broker: <secret>' -H 'Host: dsh.yqyoi.dev' "http://$DSH_IP:30304/"
 ```
 
 The first is `200` when the request carries the broker secret; without it the
@@ -127,13 +135,27 @@ with `Set-Cookie` after the broker exchanges the stored launch token; with a
 valid DSH cookie it is a `200` index. In a browser, open
 `https://dsh.yqyoi.dev/` without a token and reload once.
 
-The broker answers `502` when DSH is unreachable or returns an oversized body,
-`504` when DSH does not answer within 10 seconds, and `503` while the token
-file is missing. `HEAD` on the index works like `GET` without a body.
+For the index token exchange the broker answers `502` when DSH is unreachable
+or returns an oversized body, `504` when DSH does not answer within 10 seconds,
+and `503` while the token file is missing. Other proxied requests use a 30 s
+upstream deadline and stream their bodies; they have no 1 MiB cap. `HEAD` on
+the index works like `GET` without a body. WebSocket requests to
+`/api/remote.mux` are proxied through the broker as well.
 
 After a DSH restart, `~/.dsh/web-token` updates within a few seconds and a
 browser without a DSH cookie can enter without copying the journal URL.
 
-A home-manager switch restarts these units when their definitions change, so a
-configuration change takes effect on the next switch. Restarting `dsh-web`
-mints a new token; the watcher republishes it automatically.
+A home-manager switch recreates the units, but an explicit restart is the
+simple way to apply a changed secret or definition:
+`systemctl --user restart dsh-web` also restarts the watcher and broker through
+`PartOf`. Restarting `dsh-web` mints a new token; the watcher republishes it
+automatically.
+
+## Profiles and rollback
+
+`profiles.nix` enables `web` and `headless` and disables `sdk`, `sdk-minimal`
+and `acp`; with `removeOrphanProfiles = true` the disabled profiles are removed
+on activation. Back up `~/.dsh/profiles` before the first switch if those
+profiles matter. To roll back, set `services.dshWeb.enable = false`, switch,
+and remove `~/.dsh/web-token` and `~/.config/dsh/broker.env` if they should not
+remain.

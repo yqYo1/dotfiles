@@ -1,6 +1,6 @@
-{ ... }:
+{ lib, ... }:
 
 {
-  services.dshWeb.port = 30304;
-  services.dshWeb.publicHost = "dsh.yqyoi.dev";
+  services.dshWeb.port = lib.mkDefault 30304;
+  services.dshWeb.publicHost = lib.mkDefault "dsh.yqyoi.dev";
 }

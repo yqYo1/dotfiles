@@ -59,13 +59,14 @@ in
         ExecStart = "${start}";
         Restart = "on-failure";
         RestartSec = 3;
+        TimeoutStartSec = 150;
         MemoryMax = "64M";
         TasksMax = 64;
         NoNewPrivileges = true;
         PrivateTmp = true;
         ProtectSystem = "strict";
         ProtectHome = "read-only";
-        ReadOnlyPaths = [ "${config.home.homeDirectory}/.dsh" ];
+        ReadOnlyPaths = [ (builtins.dirOf cfg.tokenFile) ];
         ProtectKernelTunables = true;
         ProtectControlGroups = true;
         RestrictAddressFamilies = [
