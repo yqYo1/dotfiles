@@ -7,7 +7,7 @@
     publicHost = lib.mkOption {
       type = lib.types.str;
       default = "";
-      description = "Browser-facing authority used by Traefik (for example dsh.example.com).";
+      description = "Browser-facing authority used by Traefik (for example dsh.yqyoi.dev).";
     };
 
     publicHttps = lib.mkOption {

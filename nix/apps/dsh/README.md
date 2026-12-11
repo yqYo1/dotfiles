@@ -29,7 +29,7 @@ ingress: it proxies every request to DSH and handles the index token exchange.
 ```nix
 services.dshWeb = {
   enable = true;
-  publicHost = "dsh.example.com";   # the browser-facing authority
+  publicHost = "dsh.yqyoi.dev";   # the browser-facing authority
   # port = 30304;  # managed in service.nix
   # publicHttps = true;
 };
@@ -64,7 +64,7 @@ Traefik routes only the index to the broker and everything else to DSH. Keep
 http:
   routers:
     dsh-root:
-      rule: "Host(`dsh.example.com`) && (Path(`/`) || Path(`/index.html`))"
+      rule: "Host(`dsh.yqyoi.dev`) && (Path(`/`) || Path(`/index.html`))"
       priority: 100
       entryPoints: [websecure]
       middlewares: [dsh-auth, dsh-broker-header]
@@ -72,7 +72,7 @@ http:
       tls: { certResolver: le }
 
     dsh:
-      rule: "Host(`dsh.example.com`)"
+      rule: "Host(`dsh.yqyoi.dev`)"
       priority: 10
       entryPoints: [websecure]
       middlewares: [dsh-auth, dsh-broker-header]
@@ -118,14 +118,14 @@ Traefik-to-broker header. Do not expose the broker port to clients.
 ```sh
 # On the Traefik host
 curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DSH-Token-Broker: <secret>' http://100.64.0.10:30304/manifest.webmanifest
-curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DSH-Token-Broker: <secret>' -H 'Host: dsh.example.com' http://100.64.0.10:30304/
+curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DSH-Token-Broker: <secret>' -H 'Host: dsh.yqyoi.dev' http://100.64.0.10:30304/
 ```
 
 The first is `200` when the request carries the broker secret; without it the
 broker returns `403`. A request to `/` with the secret and no cookie is a `303`
 with `Set-Cookie` after the broker exchanges the stored launch token; with a
 valid DSH cookie it is a `200` index. In a browser, open
-`https://dsh.example.com/` without a token and reload once.
+`https://dsh.yqyoi.dev/` without a token and reload once.
 
 The broker answers `502` when DSH is unreachable or returns an oversized body,
 `504` when DSH does not answer within 10 seconds, and `503` while the token
