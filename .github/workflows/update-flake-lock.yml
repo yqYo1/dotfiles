@@ -58,6 +58,24 @@ jobs:
             [ -e "$flake" ] || continue
             (cd "$(dirname "$flake")" && nix flake update)
           done
+          # The root and subflake updates can resolve different channel builds;
+          # pin every subflake lock to the root's locked nixpkgs so the
+          # flake-lock-sync check always sees the same revision.
+          python3 - <<'PY_ALIGN'
+          import glob, json
+          root = json.load(open("flake.lock"))
+          root_node = root["nodes"][root["nodes"]["root"]["inputs"]["nixpkgs"]]
+          for path in glob.glob("cmd/*/flake.lock"):
+              data = json.load(open(path))
+              nodes = data.get("nodes", {})
+              if "nixpkgs" in nodes:
+                  nodes["nixpkgs"]["locked"] = root_node["locked"]
+                  with open(path, "w") as lock:
+                      json.dump(data, lock, indent=2)
+                      lock.write("\n")
+          PY_ALIGN
+          # Refresh the root lock's path-input mapping after the aligned locks.
+          nix flake lock
           # `git diff` misses a lock file created by a new subflake; check the
           # worktree status so an untracked lock is committed too.
           if git status --porcelain | grep -q .; then
