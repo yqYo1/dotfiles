@@ -57,7 +57,7 @@ sudo loginctl enable-linger "$USER"
 
 ## Traefik
 
-Traefik routes only the index to the broker and everything else to DSH. Keep
+Traefik routes every request to the broker; the broker forwards to DSH. Keep
 `passHostHeader: true`; DSH's Host/Origin fence requires the public authority.
 
 ```yaml
