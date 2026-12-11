@@ -130,14 +130,52 @@
             inherit lib pkgs;
           };
 
-          # Exercise the enabled DSH Web path: the default configuration keeps
-          # services.dshWeb disabled, so this check evaluates the units that
-          # only exist when it is on. cmd-cache builds the broker separately.
+          # Exercise the enabled DSH Web path with a minimal Home Manager
+          # configuration: the default home.nix keeps it disabled, so this is
+          # the only place the units are evaluated. Disable the templates to
+          # avoid materialising DSH profiles during the check.
           checks.dsh-web-enabled =
             let
-              enabled = mkHomeConfiguration system [
-                { services.dshWeb.enable = true; }
-              ];
+              enabled = home-manager.lib.homeManagerConfiguration {
+                pkgs = mkPkgs system;
+                modules = [
+                  "${home-manager}/modules/systemd.nix"
+                  dsh-nix.homeManagerModules.dsh
+                  ./nix/apps/dsh/options.nix
+                  ./nix/apps/dsh/program.nix
+                  ./nix/apps/dsh/web.nix
+                  ./nix/apps/dsh/token-watch.nix
+                  ./nix/apps/dsh/token-broker.nix
+                  ./nix/apps/dsh/service.nix
+                  {
+                    home.username = "ci";
+                    home.homeDirectory = "/home/ci";
+                    home.stateVersion = "26.11";
+                    programs.dsh.templates =
+                      lib.genAttrs
+                        [
+                          "web"
+                          "headless"
+                          "sdk"
+                          "sdk-minimal"
+                          "acp"
+                        ]
+                        (_: {
+                          enable = false;
+                        });
+                    services.dshWeb.enable = true;
+                  }
+                ];
+                extraSpecialArgs = {
+                  inherit
+                    username
+                    homeDirectory
+                    dotfiles
+                    inputs
+                    ;
+                  dshTokenBroker = inputs.dsh-token-broker.packages.${system}.default;
+                };
+              };
             in
             pkgs.writeText "dsh-web-enabled" (
               builtins.toJSON {
