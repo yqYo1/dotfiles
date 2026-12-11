@@ -74,8 +74,13 @@ jobs:
                       json.dump(data, lock, indent=2)
                       lock.write("\n")
           PY_ALIGN
-          # Refresh the root lock's path-input mapping after the aligned locks.
-          nix flake lock
+          # Refresh each root path-input mapping after the aligned locks;
+          # `nix flake lock` alone leaves an existing mapping untouched.
+          for flake in cmd/*/flake.nix; do
+            [ -e "$flake" ] || continue
+            name=$(basename "$(dirname "$flake")")
+            nix flake lock --update-input "$name"
+          done
           # `git diff` misses a lock file created by a new subflake; check the
           # worktree status so an untracked lock is committed too.
           if git status --porcelain | grep -q .; then
