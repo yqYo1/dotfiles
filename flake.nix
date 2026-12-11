@@ -79,7 +79,7 @@
         };
 
       mkHomeConfiguration =
-        system:
+        system: extraModules:
         home-manager.lib.homeManagerConfiguration {
           pkgs = mkPkgs system;
 
@@ -88,7 +88,8 @@
             catppuccin.homeModules.catppuccin
             dsh-nix.homeManagerModules.dsh
             inputs.agent-skills.homeManagerModules.default
-          ];
+          ]
+          ++ extraModules;
 
           extraSpecialArgs = {
             inherit username homeDirectory dotfiles;
@@ -129,6 +130,14 @@
             inherit lib pkgs;
           };
 
+          # Exercise the enabled DSH Web path: the default configuration keeps
+          # services.dshWeb disabled, so this check is the one that builds the
+          # broker and all three units.
+          checks.dsh-web-enabled =
+            (mkHomeConfiguration system [
+              { services.dshWeb.enable = true; }
+            ]).activationPackage;
+
           apps = rec {
             switch = mkHmApp "switch" "switch -b backup --flake .#${hmAttr}";
             build = mkHmApp "build" "build --flake .#${hmAttr}";
@@ -142,7 +151,7 @@
         let
           system = lib.removePrefix "${username}-" name;
         in
-        mkHomeConfiguration system
+        mkHomeConfiguration system [ ]
       );
     };
 }

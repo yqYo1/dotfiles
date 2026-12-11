@@ -43,8 +43,24 @@ if [ -n "$INV" ]; then
   fi
 fi
 
-# Follow only new lines after the replay.
-exec journalctl --user -u "$UNIT" -f -n 0 -o cat --no-pager |
+# Follow with a small overlap so a token printed between the replay and the
+# follow does not fall into the gap; write_token deduplicates repeats.
+if [ -n "$INV" ]; then
+  exec journalctl --user -u "$UNIT" _SYSTEMD_INVOCATION_ID="$INV" \
+    -f -n 100 -o cat --no-pager |
+    while IFS= read -r line; do
+      case "$line" in
+        *"dsh web:"*"token="*)
+          TOKEN=$(printf '%s\n' "$line" | extract)
+          if [ -n "${TOKEN:-}" ]; then
+            write_token "$TOKEN"
+          fi
+          ;;
+      esac
+    done
+fi
+
+exec journalctl --user -u "$UNIT" -f -n 100 -o cat --no-pager |
   while IFS= read -r line; do
     case "$line" in
       *"dsh web:"*"token="*)
