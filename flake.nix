@@ -131,12 +131,23 @@
           };
 
           # Exercise the enabled DSH Web path: the default configuration keeps
-          # services.dshWeb disabled, so this check is the one that builds the
-          # broker and all three units.
+          # services.dshWeb disabled, so this check evaluates the units that
+          # only exist when it is on. cmd-cache builds the broker separately.
           checks.dsh-web-enabled =
-            (mkHomeConfiguration system [
-              { services.dshWeb.enable = true; }
-            ]).activationPackage;
+            let
+              enabled = mkHomeConfiguration system [
+                { services.dshWeb.enable = true; }
+              ];
+            in
+            pkgs.writeText "dsh-web-enabled" (
+              builtins.toJSON {
+                inherit (enabled.config.systemd.user.services)
+                  dsh-web
+                  dsh-token-watch
+                  dsh-token-broker
+                  ;
+              }
+            );
 
           apps = rec {
             switch = mkHmApp "switch" "switch -b backup --flake .#${hmAttr}";
