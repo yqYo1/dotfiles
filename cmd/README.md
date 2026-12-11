@@ -37,7 +37,9 @@ Manager build substitute the package instead of compiling it.
 
 The push needs the `CACHIX_AUTH_TOKEN` repository secret: an auth token for the
 `yqyo1` cache (`cachix authtoken` after `cachix login`, or the Cachix
-dashboard). The public key is already in the flake. To use a dedicated cache
+dashboard). Without the secret the push is skipped and recorded in the job
+summary; the build still succeeds. The subflake also declares `aarch64-linux`,
+but CI currently builds only `x86_64-linux`; build aarch64 natively when needed. The public key is already in the flake. To use a dedicated cache
 instead, create it on Cachix, then replace the cache name and public key in
 `cmd/dsh-token-broker/flake.nix` and the `name` in the workflow; the secret
 name can stay the same.

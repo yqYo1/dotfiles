@@ -435,6 +435,8 @@ fn router(app: Arc<App>) -> Router {
         .with_max_request_body_bytes(MAX_PROXY_BODY_BYTES);
     let proxy = ReverseProxy::new("/", &upstream).with_policy(policy);
     Router::new()
+        // DSH accepts the launch token only on GET /; other methods must
+        // reach DSH unchanged through the proxy.
         .route("/", get(index))
         .route("/index.html", get(index))
         .fallback_service(proxy)
