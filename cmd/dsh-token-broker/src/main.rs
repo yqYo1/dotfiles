@@ -254,6 +254,21 @@ fn with_secure(value: HeaderValue, enabled: bool) -> HeaderValue {
     HeaderValue::from_str(&format!("{text}; Secure")).unwrap_or(value)
 }
 
+fn secure_cookies(headers: &mut HeaderMap) {
+    if !headers.contains_key(header::SET_COOKIE) {
+        return;
+    }
+    let values: Vec<HeaderValue> = headers
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .cloned()
+        .collect();
+    headers.remove(header::SET_COOKIE);
+    for value in values {
+        headers.append(header::SET_COOKIE, with_secure(value, true));
+    }
+}
+
 fn is_hop_by_hop(name: &HeaderName) -> bool {
     matches!(
         name.as_str(),
@@ -352,7 +367,11 @@ async fn require_secret(
     if !secret_matches(request.headers(), &app.config.secret_digest) {
         return text(StatusCode::FORBIDDEN, "forbidden");
     }
-    next.run(request).await
+    let mut response = next.run(request).await;
+    if app.config.add_secure {
+        secure_cookies(response.headers_mut());
+    }
+    response
 }
 
 fn router(app: Arc<App>) -> Router {
@@ -528,6 +547,16 @@ mod tests {
     async fn upstream(mode: &'static str, exchanges: Arc<AtomicUsize>) -> SocketAddr {
         let app = Router::new()
             .route("/asset", get(|| async { "asset" }))
+            .route(
+                "/connect",
+                get(|| async {
+                    Response::builder()
+                        .status(StatusCode::SEE_OTHER)
+                        .header(header::SET_COOKIE, "dsh-auth-x=1; Path=/; HttpOnly")
+                        .body(Body::from(""))
+                        .unwrap()
+                }),
+            )
             .route(
                 "/host",
                 get(|request: Request<Body>| async move {
@@ -782,5 +811,31 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.text().await.unwrap(), "dsh.yqyoi.dev");
+    }
+
+    #[tokio::test]
+    async fn adds_secure_to_proxied_cookies() {
+        let exchanges = Arc::new(AtomicUsize::new(0));
+        let upstream = upstream("ok", exchanges).await;
+        let app = Arc::new(App {
+            config: config(upstream, token_file(), 1024),
+            client: http_client().unwrap(),
+        });
+        let addr = serve(app).await;
+
+        let response = reqwest::Client::new()
+            .get(format!("http://{addr}/connect"))
+            .header(SECRET_HEADER, "secret")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        let cookie = response
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(cookie.ends_with("; Secure"), "cookie: {cookie}");
     }
 }
