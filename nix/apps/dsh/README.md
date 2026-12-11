@@ -129,7 +129,8 @@ valid DSH cookie it is a `200` index. In a browser, open
 For the index token exchange the broker answers `502` when DSH is unreachable
 or returns an oversized body, `504` when DSH does not answer within 10 seconds,
 and `503` while the token file is missing. Other proxied requests use a 30 s
-upstream deadline and stream their bodies; they have no 1 MiB cap. `HEAD` on
+upstream deadline, a 256 MiB request-body cap, and stream their bodies; the
+index 1 MiB cap applies only to the token exchange. `HEAD` on
 the index works like `GET` without a body. WebSocket requests to
 `/api/remote.mux` are proxied through the broker as well.
 
