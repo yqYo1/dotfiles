@@ -17,6 +17,7 @@
 //!   the whole header value;
 //! - the shared secret is compared through SHA-256 digests in constant time.
 
+use std::collections::HashSet;
 use std::env;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -37,6 +38,7 @@ use subtle::ConstantTimeEq;
 use tokio::net::TcpListener;
 
 const DEFAULT_MAX_BODY: usize = 1024 * 1024;
+const MAX_PROXY_BODY_BYTES: u64 = 256 * 1024 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const SECRET_HEADER: &str = "x-dsh-token-broker";
@@ -110,6 +112,9 @@ impl Config {
             .ok()
             .and_then(|value| value.parse().ok())
             .unwrap_or(DEFAULT_MAX_BODY);
+        if max_body == 0 {
+            return Err("DSH_MAX_BODY_BYTES must be positive".into());
+        }
 
         Ok(Self {
             token_file: PathBuf::from(token_file),
@@ -257,7 +262,10 @@ fn with_secure(value: HeaderValue, enabled: bool) -> HeaderValue {
     if has_secure_attribute(text) {
         return value;
     }
-    HeaderValue::from_str(&format!("{text}; Secure")).unwrap_or(value)
+    HeaderValue::from_str(&format!("{text}; Secure")).unwrap_or_else(|_| {
+        eprintln!("dsh-token-broker: cannot append Secure to a Set-Cookie header");
+        value
+    })
 }
 
 fn secure_cookies(headers: &mut HeaderMap, enabled: bool) {
@@ -279,6 +287,7 @@ fn is_hop_by_hop(name: &HeaderName) -> bool {
     matches!(
         name.as_str(),
         "connection"
+            | "proxy-connection"
             | "keep-alive"
             | "proxy-authenticate"
             | "proxy-authorization"
@@ -299,9 +308,22 @@ fn text(status: StatusCode, message: &'static str) -> Response<Body> {
 }
 
 fn relay(upstream: Upstream, add_secure: bool) -> Response<Body> {
+    let mut named_by_connection = HashSet::new();
+    for (name, value) in &upstream.headers {
+        if name != header::CONNECTION {
+            continue;
+        }
+        let Ok(value) = value.to_str() else { continue };
+        for token in value.split(',') {
+            if let Ok(name) = HeaderName::from_bytes(token.trim().as_bytes()) {
+                named_by_connection.insert(name);
+            }
+        }
+    }
+
     let mut builder = Response::builder().status(upstream.status);
     for (name, value) in upstream.headers {
-        if is_hop_by_hop(&name) {
+        if is_hop_by_hop(&name) || named_by_connection.contains(&name) {
             continue;
         }
         let value = if name == header::SET_COOKIE {
@@ -409,7 +431,8 @@ fn router(app: Arc<App>) -> Router {
     let policy = ProxyPolicy::new()
         .with_host_behaviour(HostBehaviour::Preserve)
         .with_public_scheme(public_scheme)
-        .with_upstream_timeout(Duration::from_secs(30));
+        .with_upstream_timeout(Duration::from_secs(30))
+        .with_max_request_body_bytes(MAX_PROXY_BODY_BYTES);
     let proxy = ReverseProxy::new("/", &upstream).with_policy(policy);
     Router::new()
         .route("/", get(index))
@@ -544,6 +567,7 @@ mod tests {
     #[test]
     fn hop_by_hop_headers_are_filtered() {
         assert!(is_hop_by_hop(&HeaderName::from_static("connection")));
+        assert!(is_hop_by_hop(&HeaderName::from_static("proxy-connection")));
         assert!(is_hop_by_hop(&HeaderName::from_static("content-length")));
         assert!(!is_hop_by_hop(&HeaderName::from_static("set-cookie")));
     }
@@ -919,5 +943,40 @@ mod tests {
         let query = response.headers().get("x-query").unwrap().to_str().unwrap();
         assert!(query.contains("app=x"), "query: {query}");
         assert_eq!(exchanges.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn proxies_websocket_upgrades() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+            while let Some(Ok(message)) = socket.next().await {
+                if message.is_text() {
+                    socket.send(message).await.unwrap();
+                }
+            }
+        });
+
+        let app = Arc::new(App {
+            config: config(upstream_addr, token_file(), 1024),
+            client: http_client().unwrap(),
+        });
+        let addr = serve(app).await;
+
+        let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
+        request
+            .headers_mut()
+            .insert(SECRET_HEADER, HeaderValue::from_static("secret"));
+        let (mut socket, response) = tokio_tungstenite::connect_async(request).await.unwrap();
+        assert_eq!(response.status().as_u16(), 101);
+        socket.send(Message::Text("hello".into())).await.unwrap();
+        let reply = socket.next().await.unwrap().unwrap();
+        assert_eq!(reply.to_text().unwrap(), "hello");
     }
 }
