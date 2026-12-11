@@ -1,15 +1,15 @@
 //! Mint DSH's browser cookie behind Traefik without exposing the launch token.
 //!
-//! The broker owns only the index route. Traefik routes `/` and `/index.html`
-//! here; every other request goes straight to DSH. When the browser has no DSH
-//! cookie, the broker exchanges the launch token for the cookie and relays the
+//! The broker is the only ingress for DSH Web. It proxies every request to the
+//! loopback-bound DSH and owns the index token exchange: when the browser has
+//! no DSH cookie, it exchanges the launch token for the cookie and relays the
 //! 303 and `Set-Cookie` response. The token never reaches the browser.
 //!
 //! Safety properties:
 //!
 //! - requests are handled concurrently on a Tokio runtime, so one slow
 //!   upstream call cannot block other browsers;
-//! - every upstream call has a connect and a total timeout, and failures map
+//! - the index exchange has a connect and a total timeout, and failures map
 //!   to 502/504 instead of a dropped connection;
 //! - any `Cookie` header is validated as-is; the broker does not depend on
 //!   DSH's cookie name;
@@ -23,12 +23,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::body::Body;
-use axum::extract::State;
-use axum::http::header::{self, HeaderMap, HeaderName, HeaderValue};
-use axum::http::{Request, Response, StatusCode};
-use axum::routing::get;
 use axum::Router;
+use axum::body::Body;
+use axum::extract::{Request, State};
+use axum::http::header::{self, HeaderMap, HeaderName, HeaderValue};
+use axum::http::{Response, StatusCode};
+use axum::middleware::{self, Next};
+use axum::routing::get;
+use axum_reverse_proxy::ReverseProxy;
 use reqwest::Url;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
@@ -292,15 +294,14 @@ fn relay(upstream: Upstream, add_secure: bool) -> Response<Body> {
         .body(Body::from(upstream.body))
         .unwrap_or_else(|error| {
             eprintln!("dsh-token-broker: cannot build response: {error}");
-            text(StatusCode::INTERNAL_SERVER_ERROR, "invalid upstream response")
+            text(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "invalid upstream response",
+            )
         })
 }
 
 async fn index(State(app): State<Arc<App>>, request: Request<Body>) -> Response<Body> {
-    if !secret_matches(request.headers(), &app.config.secret_digest) {
-        return text(StatusCode::FORBIDDEN, "forbidden");
-    }
-
     let cookie = request
         .headers()
         .get(header::COOKIE)
@@ -343,15 +344,25 @@ async fn index(State(app): State<Arc<App>>, request: Request<Body>) -> Response<
     }
 }
 
-async fn not_found() -> Response<Body> {
-    text(StatusCode::NOT_FOUND, "not found")
+async fn require_secret(
+    State(app): State<Arc<App>>,
+    request: Request,
+    next: Next,
+) -> Response<Body> {
+    if !secret_matches(request.headers(), &app.config.secret_digest) {
+        return text(StatusCode::FORBIDDEN, "forbidden");
+    }
+    next.run(request).await
 }
 
 fn router(app: Arc<App>) -> Router {
+    let upstream = app.config.upstream.to_string();
+    let proxy = ReverseProxy::new("/", &upstream);
     Router::new()
         .route("/", get(index))
         .route("/index.html", get(index))
-        .fallback(not_found)
+        .fallback_service(proxy)
+        .layer(middleware::from_fn_with_state(app.clone(), require_secret))
         .with_state(app)
 }
 
@@ -506,44 +517,46 @@ mod tests {
     }
 
     async fn upstream(mode: &'static str, exchanges: Arc<AtomicUsize>) -> SocketAddr {
-        let app = Router::new().route(
-            "/",
-            get(move |request: Request<Body>| {
-                let exchanges = exchanges.clone();
-                async move {
-                    let has_cookie = request.headers().contains_key(header::COOKIE);
-                    let query = request.uri().query().unwrap_or_default();
-                    if query.starts_with("token=") {
-                        exchanges.fetch_add(1, Ordering::SeqCst);
-                        return Response::builder()
-                            .status(StatusCode::SEE_OTHER)
-                            .header(header::LOCATION, "/")
-                            .header(
-                                header::SET_COOKIE,
-                                "dsh-auth-x=securevalue; Path=/; HttpOnly",
-                            )
+        let app = Router::new()
+            .route("/asset", get(|| async { "asset" }))
+            .route(
+                "/",
+                get(move |request: Request<Body>| {
+                    let exchanges = exchanges.clone();
+                    async move {
+                        let has_cookie = request.headers().contains_key(header::COOKIE);
+                        let query = request.uri().query().unwrap_or_default();
+                        if query.starts_with("token=") {
+                            exchanges.fetch_add(1, Ordering::SeqCst);
+                            return Response::builder()
+                                .status(StatusCode::SEE_OTHER)
+                                .header(header::LOCATION, "/")
+                                .header(
+                                    header::SET_COOKIE,
+                                    "dsh-auth-x=securevalue; Path=/; HttpOnly",
+                                )
+                                .body(Body::from(""))
+                                .unwrap();
+                        }
+                        if mode == "oversized" {
+                            return Response::builder()
+                                .status(StatusCode::OK)
+                                .body(Body::from("x".repeat(4096)))
+                                .unwrap();
+                        }
+                        if has_cookie && mode != "reject-cookie" {
+                            return Response::builder()
+                                .status(StatusCode::OK)
+                                .body(Body::from("index"))
+                                .unwrap();
+                        }
+                        Response::builder()
+                            .status(StatusCode::UNAUTHORIZED)
                             .body(Body::from(""))
-                            .unwrap();
+                            .unwrap()
                     }
-                    if mode == "oversized" {
-                        return Response::builder()
-                            .status(StatusCode::OK)
-                            .body(Body::from("x".repeat(4096)))
-                            .unwrap();
-                    }
-                    if has_cookie && mode != "reject-cookie" {
-                        return Response::builder()
-                            .status(StatusCode::OK)
-                            .body(Body::from("index"))
-                            .unwrap();
-                    }
-                    Response::builder()
-                        .status(StatusCode::UNAUTHORIZED)
-                        .body(Body::from(""))
-                        .unwrap()
-                }
-            }),
-        );
+                }),
+            );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move {
@@ -612,13 +625,7 @@ mod tests {
         });
         let addr = serve(app).await;
 
-        let response = request(
-            addr,
-            reqwest::Method::GET,
-            Some("dsh-auth-ok=1"),
-            "secret",
-        )
-        .await;
+        let response = request(addr, reqwest::Method::GET, Some("dsh-auth-ok=1"), "secret").await;
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.text().await.unwrap(), "index");
         assert_eq!(exchanges.load(Ordering::SeqCst), 0);
@@ -634,13 +641,7 @@ mod tests {
         });
         let addr = serve(app).await;
 
-        let response = request(
-            addr,
-            reqwest::Method::GET,
-            Some("dsh-auth-old=1"),
-            "secret",
-        )
-        .await;
+        let response = request(addr, reqwest::Method::GET, Some("dsh-auth-old=1"), "secret").await;
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
         assert_eq!(exchanges.load(Ordering::SeqCst), 1);
     }
@@ -671,13 +672,7 @@ mod tests {
         });
         let addr = serve(app).await;
 
-        let response = request(
-            addr,
-            reqwest::Method::GET,
-            Some("dsh-auth-ok=1"),
-            "secret",
-        )
-        .await;
+        let response = request(addr, reqwest::Method::GET, Some("dsh-auth-ok=1"), "secret").await;
         assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
     }
 
@@ -691,13 +686,7 @@ mod tests {
         });
         let addr = serve(app).await;
 
-        let response = request(
-            addr,
-            reqwest::Method::HEAD,
-            Some("dsh-auth-ok=1"),
-            "secret",
-        )
-        .await;
+        let response = request(addr, reqwest::Method::HEAD, Some("dsh-auth-ok=1"), "secret").await;
         assert_eq!(response.status(), StatusCode::OK);
         assert!(response.bytes().await.unwrap().is_empty());
     }
@@ -713,6 +702,44 @@ mod tests {
         let addr = serve(app).await;
 
         let response = request(addr, reqwest::Method::GET, None, "wrong").await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn proxies_non_index_requests_to_the_upstream() {
+        let exchanges = Arc::new(AtomicUsize::new(0));
+        let upstream = upstream("ok", exchanges).await;
+        let app = Arc::new(App {
+            config: config(upstream, token_file(), 1024),
+            client: http_client().unwrap(),
+        });
+        let addr = serve(app).await;
+
+        let response = reqwest::Client::new()
+            .get(format!("http://{addr}/asset"))
+            .header(SECRET_HEADER, "secret")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.text().await.unwrap(), "asset");
+    }
+
+    #[tokio::test]
+    async fn rejects_non_index_requests_without_the_secret() {
+        let exchanges = Arc::new(AtomicUsize::new(0));
+        let upstream = upstream("ok", exchanges).await;
+        let app = Arc::new(App {
+            config: config(upstream, token_file(), 1024),
+            client: http_client().unwrap(),
+        });
+        let addr = serve(app).await;
+
+        let response = reqwest::Client::new()
+            .get(format!("http://{addr}/asset"))
+            .send()
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
     }
 }

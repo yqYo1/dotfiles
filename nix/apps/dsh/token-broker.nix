@@ -12,12 +12,24 @@ let
 
   start = pkgs.writeShellScript "dsh-token-broker-start" ''
     set -eu
-    host=$(${helpers.tailscaleAddress})
-    if [ -z "$host" ]; then
+    runtime="''${DSH_RUNTIME_DIR:?}"
+    tries=0
+    while [ ! -s "$runtime/loopback" ]; do
+      tries=$((tries + 1))
+      if [ "$tries" -ge 60 ]; then
+        echo "dsh-token-broker: dsh-web did not publish a loopback address" >&2
+        exit 1
+      fi
+      sleep 1
+    done
+    broker_host=$(${helpers.tailscaleAddress})
+    if [ -z "$broker_host" ]; then
       echo "dsh-token-broker: ${cfg.tailscaleInterface} has no ${cfg.tailscaleFamily} address" >&2
       exit 1
     fi
-    export DSH_BROKER_HOST="$host"
+    export DSH_BROKER_HOST="$broker_host"
+    export DSH_BROKER_PORT="${toString cfg.port}"
+    export DSH_UPSTREAM="http://$(cat "$runtime/loopback"):${toString cfg.port}"
     exec ${dshTokenBroker}/bin/dsh-token-broker
   '';
 in
@@ -35,6 +47,7 @@ in
           "network-online.target"
           "dsh-token-watch.service"
         ];
+        PartOf = [ "dsh-web.service" ];
         StartLimitIntervalSec = 300;
         StartLimitBurst = 10;
       };
@@ -42,7 +55,7 @@ in
       Service = {
         Type = "simple";
         EnvironmentFile = cfg.brokerEnvironmentFile;
-        Environment = helpers.brokerEnvironment;
+        Environment = helpers.brokerEnvironment ++ [ "DSH_RUNTIME_DIR=%t/dsh-web" ];
         ExecStart = "${start}";
         Restart = "on-failure";
         RestartSec = 3;

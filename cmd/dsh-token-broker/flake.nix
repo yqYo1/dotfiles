@@ -1,5 +1,5 @@
 {
-  description = "DSH token broker: mint DSH browser cookies behind Traefik";
+  description = "DSH Web reverse proxy: cookie exchange and loopback upstream";
 
   # The package is published to the same Cachix cache as dsh-nix; the key is
   # public and identical to the root flake's.
@@ -43,7 +43,7 @@
           cargoLock.lockFile = ./Cargo.lock;
           doCheck = true;
           meta = {
-            description = "Mint DSH browser cookies behind Traefik without exposing the launch token";
+            description = "Reverse-proxy DSH Web without exposing the launch token";
             license = pkgs.lib.licenses.mit;
             mainProgram = "dsh-token-broker";
           };

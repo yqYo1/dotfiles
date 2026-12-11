@@ -5,20 +5,20 @@ installed package.
 
 ## DSH Web behind Traefik
 
-`services.dshWeb` runs DSH Web as a tailnet-bound systemd user service and puts a
-small Rust token broker in front of the index route. Traefik never receives the
-DSH launch token: the broker exchanges it for DSH's browser cookie on the DSH
-host and returns only the cookie.
+`services.dshWeb` binds DSH Web to a random loopback address and runs a small
+Rust broker on the tailnet address with the same port. The broker is the only
+ingress: it proxies every request to DSH and handles the index token exchange.
 
 ## Components
 
-- `dsh-web.service` — `dsh web --no-open --host <address from tailscale0>` with
-  `--trusted-host <publicHost>` and `--public-url <scheme>://<publicHost>/`.
+- `dsh-web.service` — `dsh web --no-open --host <random 127.x.x.x>` on `port`
+  with `--trusted-host <publicHost>` and `--public-url <scheme>://<publicHost>/`.
+  The chosen loopback address is written to `%t/dsh-web/loopback` for the broker.
 - `dsh-token-watch.service` — follows the current systemd invocation's journal
   and writes `$DSH_HOME/web-token` with mode 0600.
 - `dsh-token-broker.service` — the Rust broker from `cmd/dsh-token-broker/`.
-  It owns only `/` and `/index.html`; Traefik sends every other request
-  straight to DSH.
+  It binds the tailnet address on the same `port` and proxies every request to
+  the loopback DSH, handling the index token exchange itself.
 - `cmd/dsh-token-broker/` is an independent flake with its own
   `packages.<system>.default` and `checks.<system>.default`; the dotfiles
   flake consumes the package as a path input and does not define its build,
@@ -30,15 +30,14 @@ host and returns only the cookie.
 services.dshWeb = {
   enable = true;
   publicHost = "dsh.example.com";   # the browser-facing authority
-  # port = 3080;
-  # brokerPort = 3081;
+  # port = 30304;  # managed in service.nix
   # publicHttps = true;
 };
 ```
 
-The module is disabled by default. The bind address is read from `tailscale0`
-(IPv4 `inet` by default) when the service starts, so only `publicHost` is
-required.
+The module is disabled by default. The broker bind address is read from
+`tailscale0` (IPv4 `inet` by default) when the service starts; DSH binds a
+random `127.0.0.0/8` address chosen on each start. Only `publicHost` is required.
 
 Create the broker environment file with mode 0600. It contains the shared
 Traefik-to-broker secret; the module supplies the rest of the broker's
@@ -76,24 +75,15 @@ http:
       rule: "Host(`dsh.example.com`)"
       priority: 10
       entryPoints: [websecure]
-      middlewares: [dsh-auth]
-      service: dsh
+      middlewares: [dsh-auth, dsh-broker-header]
+      service: dsh-token-broker
       tls: { certResolver: le }
 
   services:
     dsh-token-broker:
       loadBalancer:
-        servers: [{ url: "http://100.64.0.10:3081" }]
+        servers: [{ url: "http://100.64.0.10:30304" }]
         passHostHeader: true
-
-    dsh:
-      loadBalancer:
-        servers: [{ url: "http://100.64.0.10:3080" }]
-        passHostHeader: true
-        healthCheck:
-          path: "/manifest.webmanifest"
-          interval: "30s"
-          timeout: "5s"
 
   middlewares:
     dsh-broker-header:
@@ -114,7 +104,7 @@ needs `"action": "accept"` and ports in `dst` instead):
 ```json
 {
   "grants": [
-    { "src": ["tag:traefik"], "dst": ["tag:dsh"], "ip": ["3080,3081"] }
+    { "src": ["tag:traefik"], "dst": ["tag:dsh"], "ip": ["30304"] }
   ]
 }
 ```
@@ -127,14 +117,14 @@ Traefik-to-broker header. Do not expose the broker port to clients.
 
 ```sh
 # On the Traefik host
-curl -sS -o /dev/null -w '%{http_code}\n' http://100.64.0.10:3080/manifest.webmanifest
-curl -sS -o /dev/null -w '%{http_code}\n' -H 'Host: dsh.example.com' http://100.64.0.10:3080/
+curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DSH-Token-Broker: <secret>' http://100.64.0.10:30304/manifest.webmanifest
+curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DSH-Token-Broker: <secret>' -H 'Host: dsh.example.com' http://100.64.0.10:30304/
 ```
 
-The first is `200`. The second is `401` because the request carries neither a
-token nor a DSH cookie; it also shows that the Host fence accepted the public
-authority. A broker request with the secret is a `303` with `Set-Cookie`; with
-a valid DSH cookie it is a `200` index. In a browser, open
+The first is `200` when the request carries the broker secret; without it the
+broker returns `403`. A request to `/` with the secret and no cookie is a `303`
+with `Set-Cookie` after the broker exchanges the stored launch token; with a
+valid DSH cookie it is a `200` index. In a browser, open
 `https://dsh.example.com/` without a token and reload once.
 
 The broker answers `502` when DSH is unreachable or returns an oversized body,

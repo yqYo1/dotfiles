@@ -43,9 +43,7 @@ in
 
   brokerEnvironment = [
     "DSH_PUBLIC_HOST=${cfg.publicHost}"
-    "DSH_UPSTREAM=http://127.0.0.1:${toString cfg.port}"
     "DSH_TOKEN_FILE=${cfg.tokenFile}"
-    "DSH_BROKER_PORT=${toString cfg.brokerPort}"
     "DSH_PUBLIC_HTTPS=${if cfg.publicHttps then "1" else "0"}"
   ];
 }
