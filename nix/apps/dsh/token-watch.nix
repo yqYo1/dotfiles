@@ -32,6 +32,7 @@ in
       Service = {
         Type = "simple";
         ExecStart = "${tokenWatch}/bin/dsh-token-watch";
+        ExecStopPost = "${pkgs.coreutils}/bin/rm -f ${cfg.tokenFile}";
         Environment = [
           "DSH_UNIT=dsh-web.service"
           "DSH_TOKEN_FILE=${cfg.tokenFile}"

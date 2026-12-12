@@ -114,8 +114,11 @@ broker port to clients.
 ## Verify
 
 ```sh
-# On the Traefik host
-DSH_IP=$(ip -4 -o addr show dev tailscale0 | awk '{print $4}' | cut -d/ -f1)
+# On the DSH host: print its tailnet address.
+ip -4 -o addr show dev tailscale0 | awk '{print $4}' | cut -d/ -f1
+
+# On the Traefik host: use the address printed above.
+DSH_IP=<dsh-tailnet-ip>
 curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DSH-Token-Broker: <secret>' -H 'Host: dsh.yqyoi.dev' "http://$DSH_IP:30304/manifest.webmanifest"
 curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DSH-Token-Broker: <secret>' -H 'Host: dsh.yqyoi.dev' "http://$DSH_IP:30304/"
 ```

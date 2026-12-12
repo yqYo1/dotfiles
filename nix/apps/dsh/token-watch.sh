@@ -60,7 +60,7 @@ if [ -n "$INV" ]; then
     done
 fi
 
-exec journalctl --user -u "$UNIT" -f -n 100 -o cat --no-pager |
+exec journalctl --user -u "$UNIT" -f -n 0 -o cat --no-pager |
   while IFS= read -r line; do
     case "$line" in
       *"dsh web:"*"token="*)

@@ -164,6 +164,7 @@
                           enable = false;
                         });
                     services.dshWeb.enable = true;
+                    services.dshWeb.dshPackage = pkgs.writeShellScriptBin "dsh" "exit 0";
                   }
                 ];
                 extraSpecialArgs = {
@@ -173,14 +174,30 @@
                     dotfiles
                     inputs
                     ;
-                  dshTokenBroker = inputs.dsh-token-broker.packages.${system}.default;
+                  dshTokenBroker = pkgs.writeShellScriptBin "dsh-token-broker" "exit 0";
                 };
               };
+              unitExec =
+                name:
+                let
+                  exec = enabled.config.systemd.user.services.${name}.Service.ExecStart;
+                in
+                if builtins.isList exec then builtins.head exec else exec;
             in
-            assert builtins.hasAttr "dsh-web" enabled.config.systemd.user.services;
-            assert builtins.hasAttr "dsh-token-watch" enabled.config.systemd.user.services;
-            assert builtins.hasAttr "dsh-token-broker" enabled.config.systemd.user.services;
-            pkgs.runCommand "dsh-web-enabled" { } "touch $out";
+            pkgs.linkFarm "dsh-web-enabled" [
+              {
+                name = "dsh-web";
+                path = unitExec "dsh-web";
+              }
+              {
+                name = "dsh-token-watch";
+                path = unitExec "dsh-token-watch";
+              }
+              {
+                name = "dsh-token-broker";
+                path = unitExec "dsh-token-broker";
+              }
+            ];
 
           apps = rec {
             switch = mkHmApp "switch" "switch -b backup --flake .#${hmAttr}";
