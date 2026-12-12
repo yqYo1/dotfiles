@@ -144,7 +144,14 @@ A home-manager switch recreates the units, but an explicit restart is the
 simple way to apply a changed secret or definition:
 `systemctl --user restart dsh-web` also restarts the watcher and broker through
 `PartOf`. Restarting `dsh-web` mints a new token; the watcher republishes it
-automatically.
+automatically. The token file is removed when `dsh-web` stops, so during the
+restart the index answers `503` until the watcher has republished the new
+token, usually within a few seconds. Ten restarts within five minutes hit
+systemd's `StartLimitBurst`; reset the failed units before starting again:
+
+```sh
+systemctl --user reset-failed dsh-web.service dsh-token-watch.service dsh-token-broker.service
+```
 
 ## Profiles and rollback
 

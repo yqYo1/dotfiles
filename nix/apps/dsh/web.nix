@@ -51,6 +51,7 @@ in
       Service = {
         Type = "simple";
         ExecStart = "${start}";
+        ExecStopPost = "${pkgs.coreutils}/bin/rm -f ${lib.escapeShellArg cfg.tokenFile}";
         RuntimeDirectory = "dsh-web";
         RuntimeDirectoryMode = "0700";
         WorkingDirectory = "%h";
