@@ -31,7 +31,8 @@ refreshes the root and every `cmd/*/flake.lock` in one commit.
 `packages.default` is pushed to the `yqyo1` Cachix cache by
 `.github/workflows/cmd-cache.yml` on pushes to main. The cache and its public key are declared in the entry's `nixConfig`. The
 Home Manager layer writes the same cache to the user `nix.conf` through
-`nix/base/caches`, and CI passes the cache settings through `NIX_CONFIG`.
+`nix/base/caches`; the Home Manager CI passes those settings through
+`NIX_CONFIG`, while `cmd-cache` uses `cachix-action`.
 `nix build --accept-flake-config ./cmd/dsh-token-broker#default` and the Home
 Manager build substitute the package instead of compiling it.
 

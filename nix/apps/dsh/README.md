@@ -30,7 +30,7 @@ ingress: it proxies every request to DSH and handles the index token exchange.
 services.dshWeb = {
   enable = true;
   publicHost = "dsh.yqyoi.dev";   # override if the authority differs
-  # port = 30304;                 # default from service.nix; override if needed
+  # port = 30304;                 # default 30304; override if needed
   # publicHttps = true;
 };
 ```
@@ -133,7 +133,8 @@ For the index token exchange the broker answers `502` when DSH is unreachable
 or returns an oversized body, `504` when DSH does not answer within 10 seconds,
 and `503` while the token file is missing. Other proxied requests use a 30 s
 upstream deadline, a 256 MiB request-body cap, and stream their bodies; the
-index 1 MiB cap applies only to the token exchange. `HEAD` on
+index body cap (1 MiB by default, up to 256 MiB via `DSH_MAX_BODY_BYTES`)
+applies only to the token exchange. `HEAD` on
 the index works like `GET` without a body. WebSocket requests to
 `/api/remote.mux` are proxied through the broker as well.
 

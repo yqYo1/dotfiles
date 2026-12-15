@@ -4,7 +4,7 @@ Home Manager configuration for this profile.
 
 ## Layout
 
-- `home.nix` — entry point: user identity, state version, `home.packages`, imports `apps/` and `base/`.
+- `home.nix` — entry point: user identity, state version, `home.packages`, imports `apps/`, `base/`, and `agent-skills/`.
 - `apps/` — one file (or folder) per application; all `programs.*`, `services.*`
   and `home.*` settings for that application live together. Contains `shell/`
   (zsh/bash, aliases, session variables, completions), `catppuccin.nix`
