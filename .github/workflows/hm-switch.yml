@@ -37,8 +37,9 @@ jobs:
             # "ignoring untrusted substituter ... you are not a trusted user".
             extra-trusted-users = yayoi
 
-      # `nix flake check` does not build anything today, so this job has no
-      # use for the store cache; only the switch job restores it.
+      # `nix flake check` builds only the small enabled-unit check, not the
+      # full DSH closure, so this job has no use for the store cache; only the
+      # switch job restores it.
       - name: Run flake check
         run: nix flake check --print-build-logs
 

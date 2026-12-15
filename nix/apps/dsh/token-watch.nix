@@ -25,6 +25,7 @@ in
         Description = "Capture the DSH Web launch token";
         After = [ "dsh-web.service" ];
         PartOf = [ "dsh-web.service" ];
+        BindsTo = [ "dsh-web.service" ];
         StartLimitIntervalSec = 300;
         StartLimitBurst = 10;
       };

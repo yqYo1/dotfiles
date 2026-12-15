@@ -20,7 +20,7 @@ let
         echo "dsh-token-broker: dsh-web did not publish a loopback address" >&2
         exit 1
       fi
-      sleep 1
+      ${pkgs.coreutils}/bin/sleep 1
     done
     broker_host=$(${helpers.tailscaleAddress})
     if [ -z "$broker_host" ]; then
@@ -29,7 +29,7 @@ let
     fi
     export DSH_BROKER_HOST="$broker_host"
     export DSH_BROKER_PORT="${toString cfg.port}"
-    export DSH_UPSTREAM="http://$(cat "$runtime/loopback"):${toString cfg.port}"
+    export DSH_UPSTREAM="http://$(${pkgs.coreutils}/bin/cat "$runtime/loopback"):${toString cfg.port}"
     exec ${dshTokenBroker}/bin/dsh-token-broker
   '';
 in
@@ -48,6 +48,7 @@ in
           "dsh-token-watch.service"
         ];
         PartOf = [ "dsh-web.service" ];
+        BindsTo = [ "dsh-web.service" ];
         StartLimitIntervalSec = 300;
         StartLimitBurst = 10;
       };

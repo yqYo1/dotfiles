@@ -30,7 +30,7 @@ use axum::extract::{Request, State};
 use axum::http::header::{self, HeaderMap, HeaderName, HeaderValue};
 use axum::http::{Response, StatusCode};
 use axum::middleware::{self, Next};
-use axum::routing::get;
+use axum::routing::{any, get};
 use axum_reverse_proxy::{HostBehaviour, ProxyPolicy, ReverseProxy};
 use reqwest::Url;
 use sha2::{Digest, Sha256};
@@ -38,6 +38,7 @@ use subtle::ConstantTimeEq;
 use tokio::net::TcpListener;
 
 const DEFAULT_MAX_BODY: usize = 1024 * 1024;
+const MAX_INDEX_BODY_BYTES: usize = 256 * 1024 * 1024;
 const MAX_PROXY_BODY_BYTES: u64 = 256 * 1024 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -96,11 +97,14 @@ impl Config {
             .unwrap_or_else(|_| "3081".to_string())
             .parse()
             .map_err(|_| "DSH_BROKER_PORT must be a port number".to_string())?;
+        if port == 0 {
+            return Err("DSH_BROKER_PORT must not be 0".into());
+        }
 
-        let add_secure = match env::var("DSH_PUBLIC_HTTPS").as_deref() {
-            Ok("0") | Ok("false") | Ok("no") => false,
-            _ => true,
-        };
+        let public_https = env::var("DSH_PUBLIC_HTTPS")
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let add_secure = !matches!(public_https.as_str(), "0" | "false" | "no");
 
         let secret = env::var("DSH_BROKER_SECRET")
             .map_err(|_| "DSH_BROKER_SECRET is required".to_string())?;
@@ -108,12 +112,17 @@ impl Config {
             return Err("DSH_BROKER_SECRET must not be empty".into());
         }
 
-        let max_body = env::var("DSH_MAX_BODY_BYTES")
-            .ok()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(DEFAULT_MAX_BODY);
+        let max_body = match env::var("DSH_MAX_BODY_BYTES") {
+            Ok(value) => value
+                .parse::<usize>()
+                .map_err(|_| "DSH_MAX_BODY_BYTES must be a positive integer".to_string())?,
+            Err(_) => DEFAULT_MAX_BODY,
+        };
         if max_body == 0 {
             return Err("DSH_MAX_BODY_BYTES must be positive".into());
+        }
+        if max_body > MAX_INDEX_BODY_BYTES {
+            return Err("DSH_MAX_BODY_BYTES must not exceed 256 MiB".into());
         }
 
         Ok(Self {
@@ -257,6 +266,7 @@ fn with_secure(value: HeaderValue, enabled: bool) -> HeaderValue {
         return value;
     }
     let Ok(text) = value.to_str() else {
+        eprintln!("dsh-token-broker: cannot inspect a Set-Cookie header");
         return value;
     };
     if has_secure_attribute(text) {
@@ -350,7 +360,7 @@ async fn index(State(app): State<Arc<App>>, request: Request<Body>) -> Response<
         .query()
         .unwrap_or_default()
         .split('&')
-        .filter(|part| !part.is_empty() && !part.starts_with("token="))
+        .filter(|part| !part.is_empty() && *part != "token" && !part.starts_with("token="))
         .collect::<Vec<_>>()
         .join("&");
     let validation_path = if query.is_empty() {
@@ -437,8 +447,8 @@ fn router(app: Arc<App>) -> Router {
     Router::new()
         // DSH accepts the launch token only on GET /; other methods must
         // reach DSH unchanged through the proxy.
-        .route("/", get(index))
-        .route("/index.html", get(index))
+        .route("/", get(index).fallback_service(proxy.clone()))
+        .route("/index.html", get(index).fallback_service(proxy.clone()))
         .fallback_service(proxy)
         .layer(middleware::from_fn_with_state(app.clone(), require_secret))
         .with_state(app)
@@ -631,9 +641,18 @@ mod tests {
             )
             .route(
                 "/",
-                get(move |request: Request<Body>| {
+                any(move |request: Request<Body>| {
                     let exchanges = exchanges.clone();
                     async move {
+                        if request.method() != axum::http::Method::GET
+                            && request.method() != axum::http::Method::HEAD
+                        {
+                            return Response::builder()
+                                .status(StatusCode::OK)
+                                .header("x-method", request.method().as_str())
+                                .body(Body::from("method"))
+                                .unwrap();
+                        }
                         let has_cookie = request.headers().contains_key(header::COOKIE);
                         let query = request.uri().query().unwrap_or_default();
                         let has_token = query.split('&').any(|part| part.starts_with("token="));
@@ -920,6 +939,52 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.text().await.unwrap(), "absent");
+    }
+
+    #[tokio::test]
+    async fn proxies_non_get_index_requests_to_the_upstream() {
+        let exchanges = Arc::new(AtomicUsize::new(0));
+        let upstream = upstream("ok", exchanges).await;
+        let app = Arc::new(App {
+            config: config(upstream, token_file(), 1024),
+            client: http_client().unwrap(),
+        });
+        let addr = serve(app).await;
+
+        let response = reqwest::Client::new()
+            .post(format!("http://{addr}/"))
+            .header(SECRET_HEADER, "secret")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers().get("x-method").unwrap(), "POST");
+    }
+
+    #[tokio::test]
+    async fn strips_bare_and_valued_token_parameters() {
+        let exchanges = Arc::new(AtomicUsize::new(0));
+        let upstream = upstream("ok", exchanges).await;
+        let app = Arc::new(App {
+            config: config(upstream, token_file(), 1024),
+            client: http_client().unwrap(),
+        });
+        let addr = serve(app).await;
+
+        let response = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap()
+            .get(format!("http://{addr}/?token&app=x&token=bad"))
+            .header(SECRET_HEADER, "secret")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        let query = response.headers().get("x-query").unwrap().to_str().unwrap();
+        assert!(query.contains("app=x"));
+        assert!(!query.contains("token=bad"));
+        assert!(!query.split('&').any(|part| part == "token"));
     }
 
     #[tokio::test]

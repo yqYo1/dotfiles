@@ -9,6 +9,10 @@ let
   cfg = config.services.dshWeb;
   helpers = import ./helpers.nix { inherit config lib pkgs; };
 
+  stop = pkgs.writeShellScript "dsh-web-stop" ''
+    ${pkgs.coreutils}/bin/rm -f ${lib.escapeShellArg cfg.tokenFile}
+  '';
+
   start = pkgs.writeShellScript "dsh-web-start" ''
     set -eu
     runtime="''${DSH_RUNTIME_DIR:?}"
@@ -33,6 +37,10 @@ in
         assertion = cfg.publicHost != "";
         message = "services.dshWeb.publicHost must be set to the browser-facing FQDN.";
       }
+      {
+        assertion = cfg.tokenFile != "" && lib.hasPrefix "/" cfg.tokenFile;
+        message = "services.dshWeb.tokenFile must be an absolute path.";
+      }
     ];
 
     systemd.user.services.dsh-web = {
@@ -51,7 +59,7 @@ in
       Service = {
         Type = "simple";
         ExecStart = "${start}";
-        ExecStopPost = "${pkgs.coreutils}/bin/rm -f ${lib.escapeShellArg cfg.tokenFile}";
+        ExecStopPost = "${stop}";
         RuntimeDirectory = "dsh-web";
         RuntimeDirectoryMode = "0700";
         WorkingDirectory = "%h";

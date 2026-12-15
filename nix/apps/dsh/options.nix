@@ -18,7 +18,7 @@
 
     port = lib.mkOption {
       type = lib.types.port;
-      default = 3080;
+      default = 30304;
       description = "Port shared by DSH on a loopback address and by the broker on the tailnet address.";
     };
 

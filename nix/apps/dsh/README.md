@@ -151,6 +151,7 @@ systemd's `StartLimitBurst`; reset the failed units before starting again:
 
 ```sh
 systemctl --user reset-failed dsh-web.service dsh-token-watch.service dsh-token-broker.service
+systemctl --user restart dsh-web
 ```
 
 ## Profiles and rollback

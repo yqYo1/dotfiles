@@ -23,6 +23,7 @@ write_token() {
   token="$1"
   valid "$token" || return 0
   if [ -f "$OUT" ] && [ "$(cat "$OUT" 2>/dev/null || true)" = "$token" ]; then
+    chmod 600 "$OUT"
     return 0
   fi
   printf '%s\n' "$token" > "$OUT.tmp"

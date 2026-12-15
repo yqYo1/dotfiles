@@ -35,7 +35,7 @@ in
         exit 0
       fi
       tries=$((tries + 1))
-      sleep 1
+      ${pkgs.coreutils}/bin/sleep 1
     done
     echo "dsh-web: ${cfg.tailscaleInterface} has no ${cfg.tailscaleFamily} address" >&2
     exit 1

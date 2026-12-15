@@ -152,14 +152,7 @@
                     home.homeDirectory = "/home/ci";
                     home.stateVersion = "26.11";
                     programs.dsh.templates =
-                      lib.genAttrs
-                        [
-                          "web"
-                          "headless"
-                          "sdk"
-                          "sdk-minimal"
-                          "acp"
-                        ]
+                      lib.genAttrs (builtins.attrNames (import ./nix/apps/dsh/profiles.nix { }).programs.dsh.templates)
                         (_: {
                           enable = false;
                         });
@@ -177,27 +170,40 @@
                   dshTokenBroker = pkgs.writeShellScriptBin "dsh-token-broker" "exit 0";
                 };
               };
-              unitExec =
+              unitCommands =
                 name:
                 let
-                  exec = enabled.config.systemd.user.services.${name}.Service.ExecStart;
+                  service = enabled.config.systemd.user.services.${name}.Service;
+                  flatten =
+                    value:
+                    if value == null then
+                      [ ]
+                    else if builtins.isList value then
+                      lib.concatMap flatten value
+                    else
+                      [ value ];
                 in
-                if builtins.isList exec then builtins.head exec else exec;
+                flatten [
+                  (service.ExecStart or null)
+                  (service.ExecStartPre or null)
+                  (service.ExecStopPost or null)
+                ];
+              commands =
+                lib.concatMap
+                  (
+                    name:
+                    lib.imap0 (index: command: {
+                      name = "${name}-${toString index}";
+                      path = command;
+                    }) (unitCommands name)
+                  )
+                  [
+                    "dsh-web"
+                    "dsh-token-watch"
+                    "dsh-token-broker"
+                  ];
             in
-            pkgs.linkFarm "dsh-web-enabled" [
-              {
-                name = "dsh-web";
-                path = unitExec "dsh-web";
-              }
-              {
-                name = "dsh-token-watch";
-                path = unitExec "dsh-token-watch";
-              }
-              {
-                name = "dsh-token-broker";
-                path = unitExec "dsh-token-broker";
-              }
-            ];
+            pkgs.linkFarm "dsh-web-enabled" commands;
 
           apps = rec {
             switch = mkHmApp "switch" "switch -b backup --flake .#${hmAttr}";
