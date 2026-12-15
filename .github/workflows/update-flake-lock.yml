@@ -76,43 +76,63 @@ jobs:
             pr=${url##*/}
           fi
 
-          head=$(git rev-parse HEAD)
-          state=""
-          approved=""
-          for _ in $(seq 1 240); do
-            runs=$(gh run list --workflow home-manager-ci --branch "$branch" \
-              --event pull_request --limit 20 \
-              --json databaseId,headSha,status,conclusion)
-            selected=$(printf '%s' "$runs" | jq -c --arg sha "$head" \
-              '[.[] | select(.headSha == $sha)] | sort_by(.databaseId) | last // null')
-            if [ "$selected" = "null" ]; then
-              sleep 5
-              continue
-            fi
-            run_id=$(printf '%s' "$selected" | jq -r .databaseId)
-            status=$(printf '%s' "$selected" | jq -r .status)
-            conclusion=$(printf '%s' "$selected" | jq -r .conclusion)
-            if [ "$conclusion" = "action_required" ]; then
-              if [ "$approved" != "$run_id" ]; then
-                echo "approving run ${run_id}"
-                gh api --method POST \
-                  "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/approve" >/dev/null
-                approved="$run_id"
+          wait_for_ci() {
+            local head_sha="$1"
+            local approved=""
+            local state=""
+            for _ in $(seq 1 120); do
+              runs=$(gh run list --workflow home-manager-ci --branch "$branch" \
+                --event pull_request --limit 20 \
+                --json databaseId,headSha,status,conclusion)
+              selected=$(printf '%s' "$runs" | jq -c --arg sha "$head_sha" \
+                '[.[] | select(.headSha == $sha)] | sort_by(.databaseId) | last // null')
+              if [ "$selected" = "null" ]; then
+                sleep 5
+                continue
               fi
-              sleep 5
+              run_id=$(printf '%s' "$selected" | jq -r .databaseId)
+              status=$(printf '%s' "$selected" | jq -r .status)
+              conclusion=$(printf '%s' "$selected" | jq -r .conclusion)
+              if [ "$conclusion" = "action_required" ]; then
+                if [ "$approved" != "$run_id" ]; then
+                  echo "approving run ${run_id}"
+                  gh api --method POST \
+                    "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/approve" >/dev/null
+                  approved="$run_id"
+                fi
+                sleep 5
+                continue
+              fi
+              if [ "$status" = "completed" ]; then
+                state="$conclusion"
+                break
+              fi
+              sleep 10
+            done
+            [ "$state" = "success" ]
+          }
+
+          head=$(git rev-parse HEAD)
+          for _ in $(seq 1 3); do
+            if ! wait_for_ci "$head"; then
+              echo "CI failed; leaving PR #${pr} open" >&2
+              exit 1
+            fi
+            if gh pr merge "$pr" --squash --delete-branch; then
+              exit 0
+            fi
+            merge_state=$(gh pr view "$pr" --json mergeStateStatus --jq .mergeStateStatus)
+            if [ "$merge_state" = "BEHIND" ]; then
+              echo "PR #${pr} is behind main; updating the branch"
+              gh pr update-branch "$pr" --rebase
+              head=$(gh pr view "$pr" --json headRefOid --jq .headRefOid)
               continue
             fi
-            if [ "$status" = "completed" ]; then
-              state="$conclusion"
-              break
-            fi
+            echo "merge failed in state ${merge_state}; retrying"
             sleep 10
           done
-          if [ "${state:-}" != "success" ]; then
-            echo "CI failed; leaving PR #${pr} open" >&2
-            exit 1
-          fi
-          gh pr merge "$pr" --squash --delete-branch
+          echo "could not merge PR #${pr}; leaving it open" >&2
+          exit 1
 
       - name: Close the stale automation PR when the lock is current
         if: steps.update.outputs.changed != 'true'
