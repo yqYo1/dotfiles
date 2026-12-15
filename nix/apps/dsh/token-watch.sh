@@ -35,7 +35,12 @@ write_token() {
 # is still found; the invocation filter keeps tokens from older runs out.
 # Without an invocation (the unit never started) there is nothing to replay:
 # following new lines below is enough.
-INV=$(systemctl --user show -p InvocationID --value "$UNIT" 2>/dev/null || true)
+INV=""
+for _ in 1 2 3 4 5; do
+  INV=$(systemctl --user show -p InvocationID --value "$UNIT" 2>/dev/null || true)
+  [ -n "$INV" ] && break
+  sleep 1
+done
 if [ -n "$INV" ]; then
   TOKEN=$(journalctl --user -u "$UNIT" _SYSTEMD_INVOCATION_ID="$INV" \
     -o cat --no-pager 2>/dev/null | extract || true)

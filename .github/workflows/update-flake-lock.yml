@@ -22,7 +22,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
         with:
@@ -112,7 +112,7 @@ jobs:
             local head_sha="$2"
             local approved=""
             local state=""
-            for _ in $(seq 1 120); do
+            for _ in $(seq 1 60); do
               runs=$(gh run list --workflow "$workflow" --branch "$branch" \
                 --event pull_request --limit 20 \
                 --json databaseId,headSha,status,conclusion)
@@ -159,6 +159,11 @@ jobs:
               exit 1
             fi
             if gh pr merge "$pr" --squash --delete-branch; then
+              exit 0
+            fi
+            pr_state=$(gh pr view "$pr" --json state --jq .state)
+            if [ "$pr_state" = "MERGED" ]; then
+              echo "PR #${pr} merged despite merge command failure"
               exit 0
             fi
             merge_state=$(gh pr view "$pr" --json mergeStateStatus --jq .mergeStateStatus)
