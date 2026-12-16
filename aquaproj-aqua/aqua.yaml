@@ -20,7 +20,7 @@ registries:
 packages:
   - name: BurntSushi/ripgrep@16.0.0
   - name: ClementTsang/bottom@0.15.0
-  - name: JohnnyMorganz/StyLua@v2.6.0
+  - name: JohnnyMorganz/StyLua@v2.7.0
   - name: LuaLS/lua-language-server@3.19.4
   - name: ajeetdsouza/zoxide@v0.11.0
   - name: arduino/arduino-cli@v1.6.0
