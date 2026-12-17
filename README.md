@@ -13,9 +13,9 @@ WIP
    ```
 
    The installer writes the caches system-wide so the first switch can use
-   them. `nix/home.nix` also writes them to the user `nix.conf` through
-   `nix.settings`, which assumes the user is a trusted user (the
-   `extra-trusted-users` line above).
+   them. `nix/base/caches` (imported by `nix/home.nix`) also writes them to the
+   user `nix.conf` through `nix.settings`, which assumes the user is a trusted
+   user (the `extra-trusted-users` line above).
 
 2. run cmd on repo root
 

@@ -1,0 +1,4 @@
+[build]
+# A path flake input copies every file, so build output stays outside the
+# input. The per-app directory keeps future Rust entries from sharing artifacts.
+target-dir = "../../target/dsh-token-broker"
