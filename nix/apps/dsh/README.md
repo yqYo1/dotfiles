@@ -60,35 +60,32 @@ sudo loginctl enable-linger "$USER"
 
 Create a DNS record for `dsh.yqyoi.dev` pointing at the Traefik host; the
 `certResolver` below needs it. Traefik routes every request to the broker; the
-broker forwards to DSH. Keep
-`passHostHeader: true`; DSH's Host/Origin fence requires the public authority.
+broker forwards to DSH. Keep `passHostHeader = true`; DSH's Host/Origin fence
+requires the public authority.
 
-```yaml
-http:
-  routers:
-    dsh:
-      rule: "Host(`dsh.yqyoi.dev`)"
-      entryPoints: [websecure]
-      middlewares: [dsh-auth, dsh-broker-header]
-      service: dsh-token-broker
-      tls: { certResolver: le }
+Save the following in Traefik's dynamic configuration (TOML) file, for example
+`/etc/traefik/dynamic.toml` loaded by the file provider:
 
-  services:
-    dsh-token-broker:
-      loadBalancer:
-        servers: [{ url: "http://<dsh-tailnet-ip>:30304" }]
-        passHostHeader: true
+```toml
+[http.routers.dsh]
+  rule = "Host(`dsh.yqyoi.dev`)"
+  entryPoints = ["websecure"]
+  middlewares = ["dsh-auth", "dsh-broker-header"]
+  service = "dsh-token-broker"
 
-  middlewares:
-    dsh-broker-header:
-      headers:
-        customRequestHeaders:
-          X-DSH-Token-Broker: "<same secret as broker.env>"
+  [http.routers.dsh.tls]
+    certResolver = "le"
 
-    dsh-auth:
-      basicAuth:
-        users:
-          - "you:$apr1$..."
+[http.services.dsh-token-broker.loadBalancer]
+  passHostHeader = true
+  [[http.services.dsh-token-broker.loadBalancer.servers]]
+    url = "http://<dsh-tailnet-ip>:30304"
+
+[http.middlewares.dsh-broker-header.headers.customRequestHeaders]
+  X-DSH-Token-Broker = "<same secret as broker.env>"
+
+[http.middlewares.dsh-auth.basicAuth]
+  users = ["you:$apr1$..."]
 ```
 
 The DSH host must carry `tag:dsh` and the Traefik host `tag:traefik`. The
