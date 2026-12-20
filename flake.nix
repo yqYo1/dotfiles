@@ -158,6 +158,7 @@
                   ./nix/apps/dsh/token-watch.nix
                   ./nix/apps/dsh/token-broker.nix
                   ./nix/apps/dsh/service.nix
+                  ./nix/features/dsh-web.nix
                   {
                     home.username = "ci";
                     home.homeDirectory = "/home/ci";
@@ -167,7 +168,6 @@
                         (_: {
                           enable = false;
                         });
-                    services.dshWeb.enable = true;
                     services.dshWeb.dshPackage = pkgs.writeShellScriptBin "dsh" "exit 0";
                     # An absolute path inside the Linux builder's working directory.
                     services.dshWeb.brokerEnvironmentFile = "/proc/self/cwd/private %d path/broker.env";

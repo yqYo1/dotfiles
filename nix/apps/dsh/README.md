@@ -29,23 +29,21 @@ ingress: it proxies every request to DSH and handles the index token exchange.
 
 ## Enable
 
-```nix
-services.dshWeb = {
-  enable = true;
-  publicHost = "dsh.yqyoi.dev";   # override if the authority differs
-  # port = 30304;                 # default 30304; override if needed
-  # publicHttps = true;
-};
-```
+Add `../features/dsh-web.nix` to `features` in a
+[machine configuration](../../README.md#shared-machine-configurations).
+The common configuration leaves the service off. The feature sets
+`services.dshWeb.enable` for the selected hosts. Override `publicHost`
+(`dsh.yqyoi.dev`) or `port` (`30304`) under `settings.services.dshWeb` if
+needed, and use the same values in Traefik and the network policy.
 
-The module is disabled by default. The broker bind address is read from
+The broker bind address is read from
 `tailscale0` (IPv4 `inet` by default) when the service starts; DSH binds a
-random `127.0.0.0/8` address chosen on each start. `port` and `publicHost` are
-`mkDefault` values, so a host module can override them.
+random `127.0.0.0/8` address chosen on each start.
 
 Before each start, the initializer creates `~/.config/dsh/broker.env` (mode
-`0600`) if it is missing. To change the location, set
-`services.dshWeb.brokerEnvironmentFile` to an absolute path to a single file.
+`0600`) if it is missing. To change the location for a machine, set
+`settings.services.dshWeb.brokerEnvironmentFile` to an absolute path to a
+single file.
 systemd interprets `EnvironmentFile` as a pattern, so the module rejects
 wildcards (`*`, `?`), brackets (`[`, `]`) and backslashes. Use a normalized
 path without empty, `.` or `..` components, control characters or trailing
@@ -185,6 +183,6 @@ systemctl --user restart dsh-web
 `profiles.nix` enables `web` and `headless` and disables `sdk`, `sdk-minimal`
 and `acp`; with `removeOrphanProfiles = true` the disabled profiles are removed
 on activation. Back up `~/.dsh/profiles` before the first switch if those
-profiles matter. To roll back, set `services.dshWeb.enable = false`, switch,
-and remove `~/.dsh/web-token` and `~/.config/dsh/broker.env` if they should not
-remain.
+profiles matter. To roll back, remove the feature from the machine configuration
+or set `settings.services.dshWeb.enable = false`, then switch. Remove
+`~/.dsh/web-token` and `~/.config/dsh/broker.env` if they should not remain.

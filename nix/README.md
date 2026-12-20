@@ -11,6 +11,8 @@ Home Manager configuration for this profile.
   (theme wiring), `xdg.nix` (XDG config entries), and `dsh/` (the dsh
   program plus the optional tailnet web services).
 - `agent-skills/` — declarative Agent Skills.
+- `features/` — reusable Home Manager modules selected by machine configurations.
+- `machines/` — host assignments, feature lists and machine-specific settings.
 - `checks/` — flake-level checks, such as the `cmd/*` lock consistency check.
 - `base/` — foundational settings and helpers: binary caches written to the
   user `nix.conf`, and `config-entries.nix` for turning repository
@@ -27,28 +29,32 @@ Home Manager configuration for this profile.
 
 ## Shared machine configurations
 
-Create `nix/machines/server.nix` and list `./server.nix` in `nix/machines/default.nix`:
+[`machines/server.nix`](machines/server.nix) selects the
+[`dsh-web` feature](features/dsh-web.nix) for `hermes-vm`. The common
+configuration keeps DSH Web off. On a DSH Web host, the broker initializer
+creates `~/.config/dsh/broker.env` if missing. The broker stays inactive until
+you [configure the shared secret and restart it](apps/dsh/README.md#enable).
+
+To give another host the same configuration, append its short name to `hosts`.
+To reuse the feature with different settings, register another file in
+`nix/machines/default.nix`. For example, these two hosts share a different port:
 
 ```nix
 {
   hosts = [ "server-a" "server-b" ];
-  features = [ ../features/always-on.nix ];
-  settings = {
-    programs.nh.clean.extraArgs = "--keep-since 14d --keep-one --optimise";
-  };
+  features = [ ../features/dsh-web.nix ];
+  settings.services.dshWeb.port = 31080;
 }
 ```
 
-Both hosts now run daily cleanup with the same retention policy. To add another
-identical host, append its name to `hosts`. To share just the daily schedule,
-register a separate file with the same feature and different `settings`.
 Only `hosts` is required. Use unique, case-sensitive short names without dots.
-Stage new files so Git-backed flakes see them.
+For a one-off override, put a single hostname in `hosts` and set the option
+directly in `settings`. Stage new files so Git-backed flakes see them.
 
 `nix run` and `nix run .#build` select the short hostname (before the first dot
 in `uname -n`). Unregistered machines use the common configuration, as does
 `nix run -- --default`. Preview a registered target without activation with
-`nix run .#build -- --host server-a`. An unknown explicit target fails.
+`nix run .#build -- --host hermes-vm`. An unknown explicit target fails.
 Put the selector before any Home Manager arguments.
 
 Features are reusable Home Manager modules. For overridable scalar options,

@@ -17,8 +17,13 @@ WIP
    user `nix.conf` through `nix.settings`, which assumes the user is a trusted
    user (the `extra-trusted-users` line above).
 
-2. run cmd on repo root
+2. Check the [machine configuration](nix/README.md#shared-machine-configurations)
+   selected by the short hostname. From the repository root, run:
 
    ```bash
    nix run .#switch
    ```
+
+3. On hosts with DSH Web enabled, the first broker start creates a private
+   environment file if needed. Follow the [broker and Traefik setup](nix/apps/dsh/README.md#enable)
+   to set the shared secret and start the broker.

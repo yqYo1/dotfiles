@@ -13,23 +13,22 @@ let
     };
   fixture = ./fixtures/server.nix;
   hosts = resolve [ fixture ];
-  evaluate =
+  dshWeb =
     modules:
     (lib.evalModules {
       modules = [
-        {
-          options.programs.nh.clean.dates = lib.mkOption { type = lib.types.str; };
-          options.services.dshWeb.port = lib.mkOption {
-            type = lib.types.port;
-            default = 30304;
-          };
-          config.programs.nh.clean.dates = lib.mkDefault "weekly";
-        }
+        ../apps/dsh/options.nix
+        ../apps/dsh/service.nix
       ]
       ++ modules;
-    }).config;
-  dates = modules: (evaluate modules).programs.nh.clean.dates;
-  conflict = hosts.server-a ++ [ { programs.nh.clean.dates = lib.mkOverride 900 "monthly"; } ];
+    }).config.services.dshWeb;
+  matchesFixture =
+    modules:
+    let
+      web = dshWeb modules;
+    in
+    web.enable && web.port == 31080;
+  conflict = hosts.server-a ++ [ { services.dshWeb.enable = lib.mkOverride 900 false; } ];
   select = import ../base/select-home.nix {
     inherit lib;
     default = "common";
@@ -44,12 +43,11 @@ assert
     fixture
     fixture
   ])).success;
-assert dates [ ] == "weekly";
-assert dates hosts.server-a == "daily";
-assert (evaluate hosts.server-b).services.dshWeb.port == 31080;
-assert evaluate hosts.server-a == evaluate hosts.server-b;
-assert !(builtins.tryEval (dates conflict)).success;
-assert dates (conflict ++ [ { programs.nh.clean.dates = "hourly"; } ]) == "hourly";
+assert !(dshWeb [ ]).enable;
+assert matchesFixture hosts.server-a;
+assert matchesFixture hosts.server-b;
+assert !(builtins.tryEval (dshWeb conflict).enable).success;
+assert !(dshWeb (conflict ++ [ { services.dshWeb.enable = false; } ])).enable;
 pkgs.runCommand "machine-configs" { } ''
   resolve() (
     ${select}
