@@ -25,6 +25,39 @@ Home Manager configuration for this profile.
 
 `nix run .#switch` from the repository root applies the configuration.
 
+## Shared machine configurations
+
+Create `nix/machines/server.nix` and list `./server.nix` in `nix/machines/default.nix`:
+
+```nix
+{
+  hosts = [ "server-a" "server-b" ];
+  features = [ ../features/always-on.nix ];
+  settings = {
+    programs.nh.clean.extraArgs = "--keep-since 14d --keep-one --optimise";
+  };
+}
+```
+
+Both hosts now run daily cleanup with the same retention policy. To add another
+identical host, append its name to `hosts`. To share just the daily schedule,
+register a separate file with the same feature and different `settings`.
+Only `hosts` is required. Use unique, case-sensitive short names without dots.
+Stage new files so Git-backed flakes see them.
+
+`nix run` and `nix run .#build` select the short hostname (before the first dot
+in `uname -n`). Unregistered machines use the common configuration, as does
+`nix run -- --default`. Preview a registered target without activation with
+`nix run .#build -- --host server-a`. An unknown explicit target fails.
+Put the selector before any Home Manager arguments.
+
+Features are reusable Home Manager modules. For overridable scalar options,
+use `lib.mkDefault` in common modules, `lib.mkOverride 900` in features and
+ordinary assignments in `settings`. Convert any existing fixed assignments to
+defaults before overriding them. Incompatible scalar values at equal priority
+fail unless a stronger definition resolves them. Lists use the option's normal
+merge rules: keep additive lists at the same priority. Keep secrets outside Nix.
+
 ## Agent skills
 
 Agent Skills (`SKILL.md` directories) are managed with
