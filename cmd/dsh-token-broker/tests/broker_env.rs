@@ -54,7 +54,7 @@ fn creates_private_template_and_rejects_its_value_before_binding() {
         .lines()
         .find_map(|line| line.strip_prefix("DSH_BROKER_SECRET="))
         .unwrap();
-    assert_eq!(placeholder, "replace-with-openssl-rand-hex-32");
+    assert_eq!(placeholder, "replace-here");
     let padded = format!("  {placeholder}\t");
     for value in [
         None,
@@ -62,6 +62,7 @@ fn creates_private_template_and_rejects_its_value_before_binding() {
         Some(" \t"),
         Some(placeholder),
         Some(&padded),
+        Some("replace-with-openssl-rand-hex-32"),
     ] {
         let mut check = broker();
         if let Some(value) = value {

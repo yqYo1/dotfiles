@@ -6,14 +6,14 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::Path;
 
 const TEMPLATE: &[u8] = include_bytes!("../broker.env.example");
-const PLACEHOLDER: &str = "replace-with-openssl-rand-hex-32";
+const PLACEHOLDER: &str = "replace-here";
+const LEGACY_PLACEHOLDER: &str = "replace-with-openssl-rand-hex-32";
 
 pub fn secret() -> Result<String, String> {
     let value = env::var("DSH_BROKER_SECRET").unwrap_or_default();
-    if matches!(value.trim(), "" | PLACEHOLDER) {
+    if matches!(value.trim(), "" | PLACEHOLDER | LEGACY_PLACEHOLDER) {
         return Err(
-            "set DSH_BROKER_SECRET to the output of `openssl rand -hex 32` \
-             in the broker environment file and use the same value in Traefik"
+            "set DSH_BROKER_SECRET to a strong random secret and use the same value in Traefik"
                 .into(),
         );
     }

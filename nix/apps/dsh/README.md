@@ -52,13 +52,16 @@ The generated [template](../../../cmd/dsh-token-broker/broker.env.example)
 contains this assignment:
 
 ```dotenv
-DSH_BROKER_SECRET=replace-with-openssl-rand-hex-32
+DSH_BROKER_SECRET=replace-here
 ```
 
-The broker stays inactive while the secret is missing, blank or still set to
-the placeholder. Replace the entire value after `=` with the output of
-`openssl rand -hex 32`, set Traefik's `X-DSH-Token-Broker` header to the same
-value, then restart only the broker:
+The broker stays inactive if the secret is missing, blank, or still set to
+the placeholder from this or the previous template.
+
+Replace `replace-here` with a strong random secret suitable for an HTTP header.
+For example, you can generate one with `openssl rand -hex 32`. Neither OpenSSL
+nor hexadecimal encoding is required. Set Traefik's `X-DSH-Token-Broker` header
+to the same value, then restart only the broker:
 
 ```sh
 systemctl --user restart dsh-token-broker.service
