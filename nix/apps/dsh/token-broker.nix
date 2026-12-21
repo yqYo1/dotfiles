@@ -9,6 +9,11 @@
 let
   cfg = config.services.dshWeb;
   helpers = import ./helpers.nix { inherit config lib pkgs; };
+  broker = "${dshTokenBroker}/bin/dsh-token-broker";
+
+  initEnv = pkgs.writeShellScript "dsh-token-broker-init-env" ''
+    exec ${broker} --init-env-file ${lib.escapeShellArg cfg.brokerEnvironmentFile}
+  '';
 
   start = pkgs.writeShellScript "dsh-token-broker-start" ''
     set -eu
@@ -30,16 +35,37 @@ let
     export DSH_BROKER_HOST="$broker_host"
     export DSH_BROKER_PORT="${toString cfg.port}"
     export DSH_UPSTREAM="http://$(${pkgs.coreutils}/bin/cat "$runtime/loopback"):${toString cfg.port}"
-    exec ${dshTokenBroker}/bin/dsh-token-broker
+    exec ${broker}
   '';
 in
 {
   config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = lib.hasPrefix "/" cfg.brokerEnvironmentFile;
+        message = "services.dshWeb.brokerEnvironmentFile must be an absolute path.";
+      }
+    ];
+
+    # systemd reads EnvironmentFile before even ExecCondition or ExecStartPre.
+    # Only this short-lived unit needs write access to the home directory.
+    systemd.user.services.dsh-token-broker-env = {
+      Unit.Description = "Prepare the DSH broker environment file";
+      Service = {
+        Type = "oneshot";
+        ExecStart = "${initEnv}";
+        UMask = "0077";
+        NoNewPrivileges = true;
+      };
+    };
+
     systemd.user.services.dsh-token-broker = {
       Unit = {
         Description = "DSH token cookie broker for Traefik";
+        Requires = [ "dsh-token-broker-env.service" ];
         After = [
           "network-online.target"
+          "dsh-token-broker-env.service"
           "dsh-web.service"
           "dsh-token-watch.service"
         ];
@@ -55,8 +81,12 @@ in
 
       Service = {
         Type = "simple";
-        EnvironmentFile = cfg.brokerEnvironmentFile;
-        Environment = helpers.brokerEnvironment ++ [ "DSH_RUNTIME_DIR=%t/dsh-web" ];
+        EnvironmentFile = lib.replaceStrings [ "%" ] [ "%%" ] cfg.brokerEnvironmentFile;
+        Environment = helpers.brokerEnvironment ++ [
+          "DSH_RUNTIME_DIR=%t/dsh-web"
+          "DSH_BROKER_SECRET="
+        ];
+        ExecCondition = "${broker} --check-secret";
         ExecStart = "${start}";
         Restart = "on-failure";
         RestartSec = 3;

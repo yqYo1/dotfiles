@@ -38,7 +38,11 @@
     brokerEnvironmentFile = lib.mkOption {
       type = lib.types.str;
       default = "${config.xdg.configHome}/dsh/broker.env";
-      description = "EnvironmentFile containing DSH_BROKER_SECRET (mode 0600).";
+      description = ''
+        Absolute path to the environment file containing DSH_BROKER_SECRET.
+        If missing, the broker creates a mode 0600 template and stays offline
+        until the placeholder is replaced and the service is restarted.
+      '';
     };
 
     tailscaleInterface = lib.mkOption {

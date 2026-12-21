@@ -21,6 +21,7 @@ use std::collections::HashSet;
 use std::env;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -30,7 +31,7 @@ use axum::extract::{Request, State};
 use axum::http::header::{self, HeaderMap, HeaderName, HeaderValue};
 use axum::http::{Response, StatusCode};
 use axum::middleware::{self, Next};
-use axum::routing::{any, get};
+use axum::routing::get;
 use axum_reverse_proxy::{HostBehaviour, ProxyPolicy, ReverseProxy};
 use reqwest::Url;
 use sha2::{Digest, Sha256};
@@ -43,6 +44,8 @@ const MAX_PROXY_BODY_BYTES: u64 = 256 * 1024 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const SECRET_HEADER: &str = "x-dsh-token-broker";
+
+mod broker_env;
 
 struct Config {
     token_file: PathBuf,
@@ -106,11 +109,7 @@ impl Config {
             .to_ascii_lowercase();
         let add_secure = !matches!(public_https.as_str(), "0" | "false" | "no");
 
-        let secret = env::var("DSH_BROKER_SECRET")
-            .map_err(|_| "DSH_BROKER_SECRET is required".to_string())?;
-        if secret.is_empty() {
-            return Err("DSH_BROKER_SECRET must not be empty".into());
-        }
+        let secret = broker_env::secret()?;
 
         let max_body = match env::var("DSH_MAX_BODY_BYTES") {
             Ok(value) => value
@@ -481,13 +480,34 @@ async fn shutdown_signal() {
     }
 }
 
+fn main() -> ExitCode {
+    let args = env::args_os().skip(1).collect::<Vec<_>>();
+    let result = match args.as_slice() {
+        [] => return serve(),
+        [flag] if flag == "--check-secret" => broker_env::secret().map(drop),
+        [flag, path] if flag == "--init-env-file" => {
+            let path = std::path::Path::new(path);
+            broker_env::init(path)
+                .map_err(|err| format!("cannot prepare {}: {err}", path.display()))
+        }
+        _ => Err("usage: dsh-token-broker [--check-secret | --init-env-file <path>]".into()),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("dsh-token-broker: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 #[tokio::main]
-async fn main() -> std::process::ExitCode {
+async fn serve() -> ExitCode {
     let config = match Config::from_env() {
         Ok(config) => config,
         Err(error) => {
             eprintln!("dsh-token-broker: {error}");
-            return std::process::ExitCode::FAILURE;
+            return ExitCode::FAILURE;
         }
     };
 
@@ -495,7 +515,7 @@ async fn main() -> std::process::ExitCode {
         Ok(client) => client,
         Err(error) => {
             eprintln!("dsh-token-broker: cannot build the HTTP client: {error}");
-            return std::process::ExitCode::FAILURE;
+            return ExitCode::FAILURE;
         }
     };
 
@@ -508,7 +528,7 @@ async fn main() -> std::process::ExitCode {
         Ok(listener) => listener,
         Err(error) => {
             eprintln!("dsh-token-broker: cannot bind {bind}: {error}");
-            return std::process::ExitCode::FAILURE;
+            return ExitCode::FAILURE;
         }
     };
     eprintln!(
@@ -520,15 +540,16 @@ async fn main() -> std::process::ExitCode {
         .await
     {
         eprintln!("dsh-token-broker: server error: {error}");
-        return std::process::ExitCode::FAILURE;
+        return ExitCode::FAILURE;
     }
 
-    std::process::ExitCode::SUCCESS
+    ExitCode::SUCCESS
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::routing::any;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]

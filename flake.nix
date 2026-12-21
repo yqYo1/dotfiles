@@ -170,6 +170,7 @@
                   dshTokenBroker = pkgs.writeShellScriptBin "dsh-token-broker" "exit 0";
                 };
               };
+              broker = enabled.config.systemd.user.services.dsh-token-broker;
               unitCommands =
                 name:
                 let
@@ -200,9 +201,13 @@
                   [
                     "dsh-web"
                     "dsh-token-watch"
+                    "dsh-token-broker-env"
                     "dsh-token-broker"
                   ];
             in
+            assert builtins.elem "dsh-token-broker-env.service" broker.Unit.Requires;
+            assert builtins.elem "dsh-token-broker-env.service" broker.Unit.After;
+            assert lib.hasSuffix " --check-secret" broker.Service.ExecCondition;
             pkgs.linkFarm "dsh-web-enabled" commands;
 
           apps = rec {
