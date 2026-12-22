@@ -1,9 +1,28 @@
 # DSH
 
-[Home Manager installs DSH](program.nix) and uses the profile templates from
-that package. Back up `~/.dsh/profiles` before the first switch if you need
-profiles that [profiles.nix](profiles.nix) disables: `removeOrphanProfiles`
-removes them on activation.
+## Before switching
+
+If `~/.dsh` or `~/.dsh/profiles` exists, it must be a directory, not a
+symlink. Back up any previously managed profiles that [profiles.nix](profiles.nix)
+disables: `removeOrphanProfiles` removes them on activation.
+
+[Home Manager](program.nix) manages `~/.dsh/cordis.patch.yml` as a read-only
+file. `nix run .` backs up an existing regular file as `cordis.patch.yml.backup`
+rather than merging it. If that backup would be overwritten, the switch stops.
+After switching, copy any unrelated overrides you still need into the relevant
+profile's `cordis.patch.yml`. Rollback does not restore the backup.
+
+## Managed defaults
+
+The home patch takes precedence over profile edits. It disables DeepSeek
+telemetry, session log uploads, plugin inventory uploads and product analytics.
+Model requests still include user and session IDs. A different `DSH_HOME` or
+an explicit `--patch` can bypass these defaults. `--profile headless --dump-config`
+reports skipped Web-only entries because both profiles share the patch.
+
+On first use with no workspaces or session history, Web creates
+`deepseek-harness/default-workspace` under Home Manager's `xdg.dataHome`.
+Existing workspaces stay in place. Headless keeps its working directory.
 
 ## Enable
 
@@ -128,6 +147,15 @@ During the [index token exchange](../../../cmd/dsh-token-broker/src/main.rs),
 unavailable or invalid launch token, and `504` an upstream timeout.
 
 ## Restart and rollback
+
+Changing the home patch restarts the managed Web service on switch. Restart
+other running DSH processes to pick up the change.
+
+**Keep uploads disabled when reverting other changes.** DSH retains local
+history. If you roll back to a generation that allows uploads, resuming a
+session can attach logs and feedback recorded while uploads were off to the
+next DeepSeek request. Restore the [managed defaults](#managed-defaults)
+before resuming. `DSH_TELEMETRY_DISABLED` alone does not stop these uploads.
 
 `systemctl --user restart dsh-web` also restarts the broker and the
 [token watcher](token-watch.nix). Stopping DSH removes `~/.dsh/web-token`;
