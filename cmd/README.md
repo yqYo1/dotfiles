@@ -1,57 +1,44 @@
-# cmd
+# Local commands
 
-Self-authored commands that are too small to live in their own repository.
+Each command has its own flake, which defines its build, dependencies and
+tests. The root flake passes the resulting package to Home Manager.
 
-Each entry is a separate application with its own flake (`flake.nix`,
-`flake.lock`): it owns its build, dependencies, and tests. The dotfiles flake
-consumes it as a path input and only passes the package to the Home Manager
-module; it does not define the build.
-
-- `dsh-token-broker/` — reverse-proxies tailnet-bound DSH Web, mints the
-  browser cookie, and forwards every request to the loopback DSH; used by
-  `nix/apps/dsh/`.
+- [dsh-token-broker](dsh-token-broker/) is the tailnet reverse proxy for
+  [DSH Web](../nix/apps/dsh/README.md).
 
 ## Adding an entry
 
 1. Create `cmd/<name>/flake.nix` and commit its `flake.lock`.
-2. Declare it in the root `flake.nix` as an input:
+2. To use the command in Home Manager, declare `path:./cmd/<name>` as an
+   input in the [root flake](../flake.nix).
 
-   ```nix
-   <name> = {
-     url = "path:./cmd/<name>";
-   };
-   ```
+Keep the command's nixpkgs pin in sync with the root. The
+[lockfile check](../nix/checks/flake-lock-sync.nix) enforces this, and the
+[update workflow](../.github/workflows/update-flake-lock.yml) refreshes the
+lockfiles together.
 
-The `checks.flake-lock-sync` check fails when an entry's `flake.lock` pins a
-different nixpkgs than the root. The `update-flake-lock` workflow
-refreshes the root and every `cmd/*/flake.lock` in one commit.
+## Building and testing
+
+Keep build output outside the command directory so Nix does not copy it into
+the path input. Give each command its own `target/<name>` directory at the
+repository root. See the broker's
+[Cargo configuration](dsh-token-broker/.cargo/config.toml).
+
+From the repository root, `nix flake check ./cmd/dsh-token-broker` builds
+and tests the broker. To run just the Rust tests, use `cargo test` from
+`cmd/dsh-token-broker/`.
 
 ## Binary cache
 
-`packages.default` is pushed to the `yqyo1` Cachix cache by
-`.github/workflows/cmd-cache.yml` on pushes to main. The cache and its public key are declared in the entry's `nixConfig`. The
-Home Manager layer writes the same cache to the user `nix.conf` through
-`nix/base/caches`; the Home Manager CI passes those settings through
-`NIX_CONFIG`, while `cmd-cache` uses `cachix-action`.
-`nix build --accept-flake-config ./cmd/dsh-token-broker#default` and the Home
-Manager build substitute the package instead of compiling it.
+The [cache workflow](../.github/workflows/cmd-cache.yml) checks each command
+and publishes its default package to Cachix when changes under `cmd/` land
+on `main`. Without the `CACHIX_AUTH_TOKEN` repository secret, it skips the
+upload and records that in the job summary.
 
-The push needs the `CACHIX_AUTH_TOKEN` repository secret: an auth token for the
-`yqyo1` cache (`cachix authtoken` after `cachix login`, or the Cachix
-dashboard). Without the secret the push is skipped and recorded in the job
-summary; the build still succeeds. The subflake also declares `aarch64-linux`,
-but CI currently builds only `x86_64-linux`; build aarch64 natively when needed. The public key is already in the flake. To use a dedicated cache
-instead, create it on Cachix, then replace the cache name and public key in
-`cmd/dsh-token-broker/flake.nix` and the `name` in the workflow; the secret
-name can stay the same.
-
-Cargo writes its build output to `target/<name>` at the repository root (see
-`.cargo/config.toml` in the entry). A path input copies every file, so the
-output must stay outside the entry; the per-app directory keeps entries from
-sharing artifacts. Run the tests from the entry directory:
-
-```sh
-cd cmd/dsh-token-broker
-cargo test
-nix flake check
-```
+From the repository root,
+`nix build --accept-flake-config ./cmd/dsh-token-broker#default` uses the
+cache settings in the [broker's flake](dsh-token-broker/flake.nix). Home
+Manager gets its [cache settings](../nix/base/caches/) separately. Nix can
+use a cached build when one is available for the target system. If you change
+caches, update the name and public key in the flake and point the workflow
+at the same cache.
