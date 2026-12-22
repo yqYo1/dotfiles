@@ -43,9 +43,16 @@ in
       }
     ];
 
+    # Add an ordering edge to Home Manager's reload hook without replacing its script.
+    home.activation.reloadSystemd = lib.hm.dag.entryAfter [ "dshProfiles" ] (lib.mkDefault "");
+
     systemd.user.services.dsh-web = {
       Unit = {
         Description = "DeepSeek Harness Web";
+        # Home Manager switches the patch symlink without changing ExecStart.
+        X-Restart-Triggers = lib.optional (config.programs.dsh.homePatchesFile != null) (
+          toString config.programs.dsh.homePatchesFile
+        );
         After = [ "network-online.target" ];
         Wants = [
           "network-online.target"
