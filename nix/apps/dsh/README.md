@@ -29,23 +29,24 @@ ingress: it proxies every request to DSH and handles the index token exchange.
 
 ## Enable
 
-```nix
-services.dshWeb = {
-  enable = true;
-  publicHost = "dsh.yqyoi.dev";   # override if the authority differs
-  # port = 30304;                 # default 30304; override if needed
-  # publicHttps = true;
-};
-```
+Add `../features/dsh-web.nix` to `features` in a
+[machine configuration](../../README.md#shared-machine-configurations) and set
+`settings.services.dshWeb.publicHost` to the hostname browsers use to reach
+Traefik, without a URL scheme or path. This option has no default. The common
+configuration leaves DSH Web off and does not need a hostname.
 
-The module is disabled by default. The broker bind address is read from
+Use the same hostname in Traefik. Replace `dsh.example.test` in the examples
+below with your public hostname. If you override `settings.services.dshWeb.port`
+(default `30304`), update the Traefik backend and network policy to match.
+
+The broker bind address is read from
 `tailscale0` (IPv4 `inet` by default) when the service starts; DSH binds a
-random `127.0.0.0/8` address chosen on each start. `port` and `publicHost` are
-`mkDefault` values, so a host module can override them.
+random `127.0.0.0/8` address chosen on each start.
 
 Before each start, the initializer creates `~/.config/dsh/broker.env` (mode
-`0600`) if it is missing. To change the location, set
-`services.dshWeb.brokerEnvironmentFile` to an absolute path to a single file.
+`0600`) if it is missing. To change the location for a machine, set
+`settings.services.dshWeb.brokerEnvironmentFile` to an absolute path to a
+single file.
 systemd interprets `EnvironmentFile` as a pattern, so the module rejects
 wildcards (`*`, `?`), brackets (`[`, `]`) and backslashes. Use a normalized
 path without empty, `.` or `..` components, control characters or trailing
@@ -85,7 +86,7 @@ sudo loginctl enable-linger "$USER"
 
 ## Traefik
 
-Create a DNS record for `dsh.yqyoi.dev` pointing at the Traefik host; the
+Create a DNS record for your public hostname pointing at the Traefik host; the
 `certResolver` below needs it. Traefik routes every request to the broker; the
 broker forwards to DSH. Keep `passHostHeader = true`; DSH's Host/Origin fence
 requires the public authority.
@@ -95,7 +96,7 @@ Save the following in Traefik's dynamic configuration (TOML) file, for example
 
 ```toml
 [http.routers.dsh]
-  rule = "Host(`dsh.yqyoi.dev`)"
+  rule = "Host(`dsh.example.test`)"
   entryPoints = ["websecure"]
   middlewares = ["dsh-auth", "dsh-broker-header"]
   service = "dsh-token-broker"
@@ -143,15 +144,15 @@ ip -4 -o addr show dev tailscale0 | awk '{print $4}' | cut -d/ -f1
 
 # On the Traefik host: use the address printed above.
 DSH_IP=<dsh-tailnet-ip>
-curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DSH-Token-Broker: <secret>' -H 'Host: dsh.yqyoi.dev' "http://$DSH_IP:30304/manifest.webmanifest"
-curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DSH-Token-Broker: <secret>' -H 'Host: dsh.yqyoi.dev' "http://$DSH_IP:30304/"
+curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DSH-Token-Broker: <secret>' -H 'Host: dsh.example.test' "http://$DSH_IP:30304/manifest.webmanifest"
+curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DSH-Token-Broker: <secret>' -H 'Host: dsh.example.test' "http://$DSH_IP:30304/"
 ```
 
 The first is `200` when the request carries the broker secret; without it the
 broker returns `403`. A request to `/` with the secret and no cookie is a `303`
 with `Set-Cookie` after the broker exchanges the stored launch token; with a
 valid DSH cookie it is a `200` index. In a browser, open
-`https://dsh.yqyoi.dev/` without a token and reload once.
+`https://dsh.example.test/` without a token and reload once.
 
 For the index token exchange the broker answers `502` when DSH is unreachable
 or returns an oversized body, `504` when DSH does not answer within 10 seconds,
@@ -185,6 +186,6 @@ systemctl --user restart dsh-web
 `profiles.nix` enables `web` and `headless` and disables `sdk`, `sdk-minimal`
 and `acp`; with `removeOrphanProfiles = true` the disabled profiles are removed
 on activation. Back up `~/.dsh/profiles` before the first switch if those
-profiles matter. To roll back, set `services.dshWeb.enable = false`, switch,
-and remove `~/.dsh/web-token` and `~/.config/dsh/broker.env` if they should not
-remain.
+profiles matter. To roll back, remove the feature from the machine configuration
+or set `settings.services.dshWeb.enable = false`, then switch. Remove
+`~/.dsh/web-token` and `~/.config/dsh/broker.env` if they should not remain.

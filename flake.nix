@@ -63,6 +63,11 @@
       homeDirectory = "/home/${username}";
       dotfiles = self.outPath;
       linuxSystems = import systems;
+      machines = import ./nix/base/machines.nix {
+        inherit lib;
+        machines = import ./nix/machines;
+      };
+      homeName = system: host: "${username}@${host}-${system}";
 
       mkPkgs =
         system:
@@ -105,7 +110,11 @@
         { system, ... }:
         let
           pkgs = mkPkgs system;
-          hmAttr = "${username}-${system}";
+          selectHome = import ./nix/base/select-home.nix {
+            inherit lib;
+            default = "${username}-${system}";
+            targets = lib.mapAttrs (host: _: homeName system host) machines;
+          };
 
           mkHmApp =
             name: command:
@@ -116,7 +125,8 @@
                   home-manager.packages.${system}.home-manager
                 ];
                 text = ''
-                  exec home-manager ${command} "$@"
+                  ${selectHome}
+                  exec home-manager ${command} --flake ".#$target" "$@"
                 '';
               };
             in
@@ -126,6 +136,10 @@
             };
         in
         {
+          checks.machine-configs = import ./nix/checks/machine-configs.nix {
+            inherit lib pkgs machines;
+            configuration = host: self.homeConfigurations.${homeName system host};
+          };
           checks.flake-lock-sync = import ./nix/checks/flake-lock-sync.nix {
             inherit lib pkgs;
           };
@@ -144,6 +158,7 @@
                   ./nix/apps/dsh/token-watch.nix
                   ./nix/apps/dsh/token-broker.nix
                   ./nix/apps/dsh/service.nix
+                  ./nix/features/dsh-web.nix
                   {
                     home.username = "ci";
                     home.homeDirectory = "/home/ci";
@@ -153,8 +168,8 @@
                         (_: {
                           enable = false;
                         });
-                    services.dshWeb.enable = true;
                     services.dshWeb.dshPackage = pkgs.writeShellScriptBin "dsh" "exit 0";
+                    services.dshWeb.publicHost = "ci.example.test";
                     # An absolute path inside the Linux builder's working directory.
                     services.dshWeb.brokerEnvironmentFile = "/proc/self/cwd/private %d path/broker.env";
                   }
@@ -214,19 +229,23 @@
             );
 
           apps = rec {
-            switch = mkHmApp "switch" "switch -b backup --flake .#${hmAttr}";
-            build = mkHmApp "build" "build --flake .#${hmAttr}";
-            generations = mkHmApp "generations" "generations --flake .#${hmAttr}";
+            switch = mkHmApp "switch" "switch -b backup";
+            build = mkHmApp "build" "build";
+            generations = mkHmApp "generations" "generations";
             default = switch;
           };
         };
 
-      flake.homeConfigurations = lib.genAttrs (map (system: "${username}-${system}") linuxSystems) (
-        name:
-        let
-          system = lib.removePrefix "${username}-" name;
-        in
-        mkHomeConfiguration system [ ]
+      flake.homeConfigurations = lib.mergeAttrsList (
+        map (
+          system:
+          {
+            "${username}-${system}" = mkHomeConfiguration system [ ];
+          }
+          // lib.mapAttrs' (
+            host: modules: lib.nameValuePair (homeName system host) (mkHomeConfiguration system modules)
+          ) machines
+        ) linuxSystems
       );
     };
 }

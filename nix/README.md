@@ -11,6 +11,8 @@ Home Manager configuration for this profile.
   (theme wiring), `xdg.nix` (XDG config entries), and `dsh/` (the dsh
   program plus the optional tailnet web services).
 - `agent-skills/` — declarative Agent Skills.
+- `features/` — reusable Home Manager modules selected by machine configurations.
+- `machines/` — host assignments, feature lists and machine-specific settings.
 - `checks/` — flake-level checks, such as the `cmd/*` lock consistency check.
 - `base/` — foundational settings and helpers: binary caches written to the
   user `nix.conf`, and `config-entries.nix` for turning repository
@@ -24,6 +26,49 @@ Home Manager configuration for this profile.
   skills to agents working on this repository.
 
 `nix run .#switch` from the repository root applies the configuration.
+
+## Shared machine configurations
+
+[`machines/hermes.nix`](machines/hermes.nix) selects the
+[`dsh-web` feature](features/dsh-web.nix) for `hermes-vm` and sets the
+browser-facing hostname in `settings.services.dshWeb.publicHost`. This option
+has no default and is required only when DSH Web is enabled. The common
+configuration keeps DSH Web off. On a DSH Web host, the broker initializer
+creates `~/.config/dsh/broker.env` if missing. The broker stays inactive until
+you [configure the shared secret and restart it](apps/dsh/README.md#enable).
+
+To give another host the same configuration, append its short name to `hosts`.
+To reuse the feature with different settings, register another file in
+`nix/machines/default.nix`. For example, these two hosts share a public
+hostname and a custom port:
+
+```nix
+{
+  hosts = [ "server-a" "server-b" ];
+  features = [ ../features/dsh-web.nix ];
+  settings.services.dshWeb = {
+    publicHost = "dsh.example.test";
+    port = 31080;
+  };
+}
+```
+
+Only `hosts` is required. Use unique, case-sensitive short names without dots.
+For a one-off override, put a single hostname in `hosts` and set the option
+directly in `settings`. Stage new files so Git-backed flakes see them.
+
+`nix run` and `nix run .#build` select the short hostname (before the first dot
+in `uname -n`). Unregistered machines use the common configuration, as does
+`nix run -- --default`. Preview a registered target without activation with
+`nix run .#build -- --host hermes-vm`. An unknown explicit target fails.
+Put the selector before any Home Manager arguments.
+
+Features are reusable Home Manager modules. For overridable scalar options,
+use `lib.mkDefault` in common modules, `lib.mkOverride 900` in features and
+ordinary assignments in `settings`. Convert any existing fixed assignments to
+defaults before overriding them. Incompatible scalar values at equal priority
+fail unless a stronger definition resolves them. Lists use the option's normal
+merge rules: keep additive lists at the same priority. Keep secrets outside Nix.
 
 ## Agent skills
 
