@@ -11,23 +11,25 @@ let
       inherit lib;
       machines = files;
     };
-  fixture = ./fixtures/server.nix;
+  fixture = ./fixtures/shared.nix;
   hosts = resolve [ fixture ];
-  dshWeb =
+  evalDshWeb =
     modules:
-    (lib.evalModules {
+    lib.evalModules {
       modules = [
         ../apps/dsh/options.nix
         ../apps/dsh/service.nix
       ]
       ++ modules;
-    }).config.services.dshWeb;
+    };
+  dshWeb = modules: (evalDshWeb modules).config.services.dshWeb;
+  featureHost = (evalDshWeb [ ../features/dsh-web.nix ]).options.services.dshWeb.publicHost;
   matchesFixture =
     modules:
     let
       web = dshWeb modules;
     in
-    web.enable && web.port == 31080;
+    web.enable && web.port == 31080 && web.publicHost == "dsh.example.test";
   conflict = hosts.server-a ++ [ { services.dshWeb.enable = lib.mkOverride 900 false; } ];
   select = import ../base/select-home.nix {
     inherit lib;
@@ -44,6 +46,7 @@ assert
     fixture
   ])).success;
 assert !(dshWeb [ ]).enable;
+assert !featureHost.isDefined && !(featureHost ? default);
 assert matchesFixture hosts.server-a;
 assert matchesFixture hosts.server-b;
 assert !(builtins.tryEval (dshWeb conflict).enable).success;

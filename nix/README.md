@@ -29,21 +29,27 @@ Home Manager configuration for this profile.
 
 ## Shared machine configurations
 
-[`machines/server.nix`](machines/server.nix) selects the
-[`dsh-web` feature](features/dsh-web.nix) for `hermes-vm`. The common
+[`machines/hermes.nix`](machines/hermes.nix) selects the
+[`dsh-web` feature](features/dsh-web.nix) for `hermes-vm` and sets the
+browser-facing hostname in `settings.services.dshWeb.publicHost`. This option
+has no default and is required only when DSH Web is enabled. The common
 configuration keeps DSH Web off. On a DSH Web host, the broker initializer
 creates `~/.config/dsh/broker.env` if missing. The broker stays inactive until
 you [configure the shared secret and restart it](apps/dsh/README.md#enable).
 
 To give another host the same configuration, append its short name to `hosts`.
 To reuse the feature with different settings, register another file in
-`nix/machines/default.nix`. For example, these two hosts share a different port:
+`nix/machines/default.nix`. For example, these two hosts share a public
+hostname and a custom port:
 
 ```nix
 {
   hosts = [ "server-a" "server-b" ];
   features = [ ../features/dsh-web.nix ];
-  settings.services.dshWeb.port = 31080;
+  settings.services.dshWeb = {
+    publicHost = "dsh.example.test";
+    port = 31080;
+  };
 }
 ```
 

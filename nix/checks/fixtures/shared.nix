@@ -4,5 +4,8 @@
     "server-b"
   ];
   features = [ ../../features/dsh-web.nix ];
-  settings.services.dshWeb.port = 31080;
+  settings.services.dshWeb = {
+    publicHost = "dsh.example.test";
+    port = 31080;
+  };
 }

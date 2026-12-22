@@ -169,6 +169,7 @@
                           enable = false;
                         });
                     services.dshWeb.dshPackage = pkgs.writeShellScriptBin "dsh" "exit 0";
+                    services.dshWeb.publicHost = "ci.example.test";
                     # An absolute path inside the Linux builder's working directory.
                     services.dshWeb.brokerEnvironmentFile = "/proc/self/cwd/private %d path/broker.env";
                   }

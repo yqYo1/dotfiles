@@ -30,11 +30,14 @@ ingress: it proxies every request to DSH and handles the index token exchange.
 ## Enable
 
 Add `../features/dsh-web.nix` to `features` in a
-[machine configuration](../../README.md#shared-machine-configurations).
-The common configuration leaves the service off. The feature sets
-`services.dshWeb.enable` for the selected hosts. Override `publicHost`
-(`dsh.yqyoi.dev`) or `port` (`30304`) under `settings.services.dshWeb` if
-needed, and use the same values in Traefik and the network policy.
+[machine configuration](../../README.md#shared-machine-configurations) and set
+`settings.services.dshWeb.publicHost` to the hostname browsers use to reach
+Traefik, without a URL scheme or path. This option has no default. The common
+configuration leaves DSH Web off and does not need a hostname.
+
+Use the same hostname in Traefik. Replace `dsh.example.test` in the examples
+below with your public hostname. If you override `settings.services.dshWeb.port`
+(default `30304`), update the Traefik backend and network policy to match.
 
 The broker bind address is read from
 `tailscale0` (IPv4 `inet` by default) when the service starts; DSH binds a
@@ -83,7 +86,7 @@ sudo loginctl enable-linger "$USER"
 
 ## Traefik
 
-Create a DNS record for `dsh.yqyoi.dev` pointing at the Traefik host; the
+Create a DNS record for your public hostname pointing at the Traefik host; the
 `certResolver` below needs it. Traefik routes every request to the broker; the
 broker forwards to DSH. Keep `passHostHeader = true`; DSH's Host/Origin fence
 requires the public authority.
@@ -93,7 +96,7 @@ Save the following in Traefik's dynamic configuration (TOML) file, for example
 
 ```toml
 [http.routers.dsh]
-  rule = "Host(`dsh.yqyoi.dev`)"
+  rule = "Host(`dsh.example.test`)"
   entryPoints = ["websecure"]
   middlewares = ["dsh-auth", "dsh-broker-header"]
   service = "dsh-token-broker"
@@ -141,15 +144,15 @@ ip -4 -o addr show dev tailscale0 | awk '{print $4}' | cut -d/ -f1
 
 # On the Traefik host: use the address printed above.
 DSH_IP=<dsh-tailnet-ip>
-curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DSH-Token-Broker: <secret>' -H 'Host: dsh.yqyoi.dev' "http://$DSH_IP:30304/manifest.webmanifest"
-curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DSH-Token-Broker: <secret>' -H 'Host: dsh.yqyoi.dev' "http://$DSH_IP:30304/"
+curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DSH-Token-Broker: <secret>' -H 'Host: dsh.example.test' "http://$DSH_IP:30304/manifest.webmanifest"
+curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-DSH-Token-Broker: <secret>' -H 'Host: dsh.example.test' "http://$DSH_IP:30304/"
 ```
 
 The first is `200` when the request carries the broker secret; without it the
 broker returns `403`. A request to `/` with the secret and no cookie is a `303`
 with `Set-Cookie` after the broker exchanges the stored launch token; with a
 valid DSH cookie it is a `200` index. In a browser, open
-`https://dsh.yqyoi.dev/` without a token and reload once.
+`https://dsh.example.test/` without a token and reload once.
 
 For the index token exchange the broker answers `502` when DSH is unreachable
 or returns an oversized body, `504` when DSH does not answer within 10 seconds,
