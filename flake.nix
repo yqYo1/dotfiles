@@ -130,10 +130,7 @@
             inherit lib pkgs;
           };
 
-          # Exercise the enabled DSH Web path with a minimal Home Manager
-          # configuration: the default home.nix keeps it disabled, so this is
-          # the only place the units are evaluated. Disable the templates to
-          # avoid materialising DSH profiles during the check.
+          # Exercise broker startup without materialising DSH profiles.
           checks.dsh-web-enabled =
             let
               enabled = home-manager.lib.homeManagerConfiguration {
@@ -158,6 +155,8 @@
                         });
                     services.dshWeb.enable = true;
                     services.dshWeb.dshPackage = pkgs.writeShellScriptBin "dsh" "exit 0";
+                    # An absolute path inside the Linux builder's working directory.
+                    services.dshWeb.brokerEnvironmentFile = "/proc/self/cwd/private %d path/broker.env";
                   }
                 ];
                 extraSpecialArgs = {
@@ -167,10 +166,9 @@
                     dotfiles
                     inputs
                     ;
-                  dshTokenBroker = pkgs.writeShellScriptBin "dsh-token-broker" "exit 0";
+                  dshTokenBroker = inputs.dsh-token-broker.packages.${system}.default;
                 };
               };
-              broker = enabled.config.systemd.user.services.dsh-token-broker;
               unitCommands =
                 name:
                 let
@@ -205,10 +203,15 @@
                     "dsh-token-broker"
                   ];
             in
-            assert builtins.elem "dsh-token-broker-env.service" broker.Unit.Requires;
-            assert builtins.elem "dsh-token-broker-env.service" broker.Unit.After;
-            assert lib.hasSuffix " --check-secret" broker.Service.ExecCondition;
-            pkgs.linkFarm "dsh-web-enabled" commands;
+            pkgs.linkFarm "dsh-web-enabled" (
+              commands
+              ++ [
+                {
+                  name = "broker-env";
+                  path = import ./nix/checks/dsh-broker-env.nix { inherit lib pkgs enabled; };
+                }
+              ]
+            );
 
           apps = rec {
             switch = mkHmApp "switch" "switch -b backup --flake .#${hmAttr}";

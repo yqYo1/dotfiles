@@ -15,6 +15,11 @@ let
     exec ${broker} --init-env-file ${lib.escapeShellArg cfg.brokerEnvironmentFile}
   '';
 
+  startLimit = {
+    StartLimitIntervalSec = 300;
+    StartLimitBurst = 10;
+  };
+
   start = pkgs.writeShellScript "dsh-token-broker-start" ''
     set -eu
     runtime="''${DSH_RUNTIME_DIR:?}"
@@ -40,17 +45,13 @@ let
 in
 {
   config = lib.mkIf cfg.enable {
-    assertions = [
-      {
-        assertion = lib.hasPrefix "/" cfg.brokerEnvironmentFile;
-        message = "services.dshWeb.brokerEnvironmentFile must be an absolute path.";
-      }
-    ];
-
     # systemd reads EnvironmentFile before even ExecCondition or ExecStartPre.
     # Only this short-lived unit needs write access to the home directory.
     systemd.user.services.dsh-token-broker-env = {
-      Unit.Description = "Prepare the DSH broker environment file";
+      Unit = {
+        Description = "Prepare the DSH broker environment file";
+      }
+      // startLimit;
       Service = {
         Type = "oneshot";
         ExecStart = "${initEnv}";
@@ -75,9 +76,8 @@ in
         ];
         PartOf = [ "dsh-web.service" ];
         BindsTo = [ "dsh-web.service" ];
-        StartLimitIntervalSec = 300;
-        StartLimitBurst = 10;
-      };
+      }
+      // startLimit;
 
       Service = {
         Type = "simple";

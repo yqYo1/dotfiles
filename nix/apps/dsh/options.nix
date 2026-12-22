@@ -36,10 +36,35 @@
     };
 
     brokerEnvironmentFile = lib.mkOption {
-      type = lib.types.str;
+      type =
+        lib.types.addCheck lib.types.str (
+          path:
+          lib.hasPrefix "/" path
+          && lib.all (
+            part:
+            !(builtins.elem part [
+              ""
+              "."
+              ".."
+            ])
+          ) (lib.tail (lib.splitString "/" path))
+          && !lib.hasSuffix " " path
+          && builtins.match ".*[[:cntrl:]].*" path == null
+          && !lib.any (char: lib.hasInfix char path) [
+            "*"
+            "?"
+            "["
+            "]"
+            "\\"
+          ]
+        )
+        // {
+          description = "normalized absolute file path without glob syntax, backslashes, control characters or trailing spaces";
+        };
       default = "${config.xdg.configHome}/dsh/broker.env";
       description = ''
-        Absolute path to the environment file containing DSH_BROKER_SECRET.
+        Absolute path to one file containing DSH_BROKER_SECRET. Do not use
+        glob syntax: systemd expands patterns in EnvironmentFile.
         If missing, the broker creates a mode 0600 template and stays offline
         until the placeholder is replaced and the service is restarted.
       '';
