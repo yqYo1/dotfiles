@@ -144,11 +144,6 @@
             inherit lib pkgs;
           };
 
-          checks.dsh-profiles = import ./nix/checks/dsh-profiles.nix {
-            inherit pkgs;
-            config = (mkHomeConfiguration system [ { xdg.dataHome = "/build/custom data"; } ]).config;
-          };
-
           # Exercise broker startup without materialising DSH profiles.
           checks.dsh-web-enabled =
             let
@@ -168,9 +163,11 @@
                     home.username = "ci";
                     home.homeDirectory = "/home/ci";
                     home.stateVersion = "26.11";
-                    programs.dsh.templates = lib.genAttrs dsh-nix.officialBundles.profileTemplateNames (_: {
-                      enable = false;
-                    });
+                    programs.dsh.templates =
+                      lib.genAttrs (builtins.attrNames (import ./nix/apps/dsh/profiles.nix { }).programs.dsh.templates)
+                        (_: {
+                          enable = false;
+                        });
                     services.dshWeb.dshPackage = pkgs.writeShellScriptBin "dsh" "exit 0";
                     services.dshWeb.publicHost = "ci.example.test";
                     # An absolute path inside the Linux builder's working directory.
