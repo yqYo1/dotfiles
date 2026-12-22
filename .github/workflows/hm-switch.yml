@@ -32,14 +32,10 @@ jobs:
             experimental-features = nix-command flakes
             keep-env-derivations = true
             keep-outputs = true
-            # The switch job runs as `yayoi`, so that account must be allowed
-            # to add substituters (the flake's caches) or Nix ignores them:
-            # "ignoring untrusted substituter ... you are not a trusted user".
-            extra-trusted-users = yayoi
+            # The enabled-unit check runs the packaged broker.
+            extra-substituters = https://yqyo1.cachix.org
+            extra-trusted-public-keys = yqyo1.cachix.org-1:8v2GAv9lm0AURGOHo92N4+lgAhVE0+v8ou3DFT7hDEg=
 
-      # `nix flake check` builds only the small enabled-unit check, not the
-      # full DSH closure, so this job has no use for the store cache; only the
-      # switch job restores it.
       - name: Run flake check
         run: nix flake check --print-build-logs
 

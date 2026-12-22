@@ -16,6 +16,9 @@ ingress: it proxies every request to DSH and handles the index token exchange.
   The chosen loopback address is written to `%t/dsh-web/loopback` for the broker.
 - `dsh-token-watch.service` — follows the current systemd invocation's journal
   and writes `$DSH_HOME/web-token` with mode 0600.
+- `dsh-token-broker-env.service` — runs once before each broker start to create
+  the environment file if missing. The proxy itself keeps read-only access to
+  the home directory.
 - `dsh-token-broker.service` — the Rust broker from `cmd/dsh-token-broker/`.
   It binds the tailnet address on the same `port` and proxies every request to
   the loopback DSH, handling the index token exchange itself.
@@ -40,14 +43,38 @@ The module is disabled by default. The broker bind address is read from
 random `127.0.0.0/8` address chosen on each start. `port` and `publicHost` are
 `mkDefault` values, so a host module can override them.
 
-Create the broker environment file with mode 0600. It contains the shared
-Traefik-to-broker secret; the module supplies the rest of the broker's
-environment.
+Before each start, the initializer creates `~/.config/dsh/broker.env` (mode
+`0600`) if it is missing. To change the location, set
+`services.dshWeb.brokerEnvironmentFile` to an absolute path to a single file.
+systemd interprets `EnvironmentFile` as a pattern, so the module rejects
+wildcards (`*`, `?`), brackets (`[`, `]`) and backslashes. Use a normalized
+path without empty, `.` or `..` components, control characters or trailing
+spaces. Spaces inside the path and literal `%` characters are supported.
+
+If you provision the file before the first switch, set its mode to `0600`
+before adding the secret. For a symlink, protect the target file. The
+initializer warns if group or other permissions are set but never changes
+an existing file or its permissions.
+
+The generated [template](../../../cmd/dsh-token-broker/broker.env.example)
+contains this assignment:
+
+```dotenv
+DSH_BROKER_SECRET=replace-here
+```
+
+Replace `replace-here` with a strong random secret. Use printable ASCII with
+no leading or trailing spaces so the HTTP header reaches the broker unchanged.
+For example, you can generate a value with `openssl rand -hex 32`. Neither
+OpenSSL nor hexadecimal encoding is required.
+
+The broker stays inactive if the value read by systemd is missing, blank,
+invalid for this header, or still set to the current or previous placeholder.
+Set Traefik's `X-DSH-Token-Broker` header to the same value, then restart only
+the broker:
 
 ```sh
-install -d -m 700 ~/.config/dsh
-umask 077
-printf 'DSH_BROKER_SECRET=%s\n' "$(openssl rand -hex 32)" > ~/.config/dsh/broker.env
+systemctl --user restart dsh-token-broker.service
 ```
 
 For boot without an interactive login, enable lingering once:
@@ -144,11 +171,12 @@ simple way to apply a changed secret or definition:
 `PartOf`. Restarting `dsh-web` mints a new token; the watcher republishes it
 automatically. The token file is removed when `dsh-web` stops, so during the
 restart the index answers `503` until the watcher has republished the new
-token, usually within a few seconds. Ten restarts within five minutes hit
-systemd's `StartLimitBurst`; reset the failed units before starting again:
+token, usually within a few seconds. The initializer and broker each allow
+ten starts in five minutes. If systemd reports `start-limit-hit`, reset the
+failed units before starting again:
 
 ```sh
-systemctl --user reset-failed dsh-web.service dsh-token-watch.service dsh-token-broker.service
+systemctl --user reset-failed dsh-web.service dsh-token-watch.service dsh-token-broker-env.service dsh-token-broker.service
 systemctl --user restart dsh-web
 ```
 
