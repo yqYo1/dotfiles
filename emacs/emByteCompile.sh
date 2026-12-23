@@ -1,3 +1,5 @@
 #!/usr/bin/env bash
-emacs --batch -f batch-byte-compile init.el
-emacs --batch -f batch-byte-compile init.el
+set -euo pipefail
+
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+exec emacs --batch -f batch-byte-compile "$SCRIPT_DIR/init.el"

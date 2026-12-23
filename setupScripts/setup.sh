@@ -1,13 +1,29 @@
 #!/bin/env bash
-DOTDIR=$(cd $(git rev-parse --show-toplevel);pwd)
-cd $DOTDIR
-XDG_CONFIG_HOME="$HOME/.config"
-if [ ! -d $XDG_CONFIG_HOME ]; then
-  mkdir $XDG_CONFIG_HOME
-fi
+set -euo pipefail
+
+DOTDIR="$(git rev-parse --show-toplevel)"
+cd -- "$DOTDIR"
+XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+mkdir -p -- "$XDG_CONFIG_HOME"
 git submodule update --init --recursive
-ln -sfnv $DOTDIR/git-hook/post-merge $DOTDIR/.git/hooks/post-merge
-ln -sfnv $DOTDIR/emacs $HOME/.emacs.d
+
+link_config() {
+  local source=$1 target=$2
+  if [[ -L $target && $target -ef $source ]]; then return 0; fi
+  if [[ -e $target || -L $target ]]; then
+    printf 'Refusing to overwrite %s\n' "$target" >&2
+    exit 1
+  fi
+  ln -s -- "$source" "$target"
+}
+
+# Linux post-merge is a no-op, so never install it (avoid shared core.hooksPath).
+# ~/.emacs.d: link only from a main checkout; linked worktrees are transient.
+git_dir="$(git rev-parse --absolute-git-dir)"
+common_dir="$(git rev-parse --path-format=absolute --git-common-dir)"
+if [[ "$git_dir" -ef "$common_dir" ]]; then
+  link_config "$DOTDIR/emacs" "$HOME/.emacs.d"
+fi
 
 if type nix > /dev/null 2>&1; then
   echo "Nix is already installed"

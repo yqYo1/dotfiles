@@ -32,7 +32,6 @@ in
     d = ''cd "$(ghq list --full-path --exact yqYo1/dotfiles)"'';
     em = "emacs -nw";
     gp = "git pull";
-    lg = "lazygit";
     ll = "eza -alhF --git --git-repos";
     ls = "eza -F";
     lt = "eza -T";
@@ -91,6 +90,7 @@ in
     history = {
       append = true;
       saveNoDups = true;
+      size = 1000000;
       save = 1000000;
     };
 
@@ -107,12 +107,6 @@ in
 
     envExtra = ''
       skip_global_compinit=1
-      gh_token_temp="$(env -u GH_TOKEN -u GITHUB_TOKEN gh auth token 2>/dev/null || true)"
-      if [ -n "$gh_token_temp" ]; then
-        export GH_TOKEN="$gh_token_temp"
-        export GITHUB_TOKEN="$gh_token_temp"
-      fi
-      unset gh_token_temp
       [[ -r "${localZshEnv}" ]] && source "${localZshEnv}"
     '';
 
@@ -187,21 +181,23 @@ in
   };
 
   home.activation.ensureLocalZshFiles = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    run mkdir -p "${config.home.homeDirectory}"
+    if [[ ! -v DRY_RUN ]]; then
+      run mkdir -p "${config.home.homeDirectory}"
 
-    if [ ! -e "${localZshEnv}" ]; then
-      run install -m 600 /dev/null "${localZshEnv}"
-    fi
+      if [ ! -e "${localZshEnv}" ]; then
+        run install -m 600 /dev/null "${localZshEnv}"
+      fi
 
-    if [ ! -e "${localZshRc}" ]; then
-      run install -m 600 /dev/null "${localZshRc}"
-    fi
+      if [ ! -e "${localZshRc}" ]; then
+        run install -m 600 /dev/null "${localZshRc}"
+      fi
 
-    if ! grep -q "export LITELLM_API_KEY" "${localZshEnv}"; then
-      echo "export LITELLM_API_KEY=\"input_LITELLM_API_KEY_here\"" >> "${localZshEnv}"
-    fi
-    if ! grep -q "export HF_TOKEN" "${localZshEnv}"; then
-      echo "export HF_TOKEN=\"input_HF_TOKEN_here\"" >> "${localZshEnv}"
+      if ! grep -q "export LITELLM_API_KEY" "${localZshEnv}"; then
+        echo "export LITELLM_API_KEY=\"input_LITELLM_API_KEY_here\"" >> "${localZshEnv}"
+      fi
+      if ! grep -q "export HF_TOKEN" "${localZshEnv}"; then
+        echo "export HF_TOKEN=\"input_HF_TOKEN_here\"" >> "${localZshEnv}"
+      fi
     fi
   '';
 }
