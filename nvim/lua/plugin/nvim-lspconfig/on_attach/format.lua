@@ -3,6 +3,26 @@ local M = {}
 local Util = require("lazy.core.util")
 
 M.autoformat = true
+-- Shared by all buffers, independently of format on save. :retab also affects string literals.
+M.retab = true
+
+function M.retab_enable()
+  M.retab = true
+  Util.info("Enabled retab in Format", { title = "Format" })
+end
+
+function M.retab_disable()
+  M.retab = false
+  Util.warn("Disabled retab in Format", { title = "Format" })
+end
+
+function M.retab_toggle()
+  if M.retab then
+    M.retab_disable()
+  else
+    M.retab_enable()
+  end
+end
 
 function M.toggle()
   if vim.b.autoformat == false then
@@ -48,7 +68,9 @@ function M.format(opts)
       return true
     end,
   })
-  vim.cmd("retab")
+  if M.retab then
+    vim.cmd("retab")
+  end
 end
 
 local function command()
@@ -56,6 +78,9 @@ local function command()
   vim.api.nvim_create_user_command("FormatEnable", M.enable, { nargs = 0 })
   vim.api.nvim_create_user_command("FormatDisable", M.disable, { nargs = 0 })
   vim.api.nvim_create_user_command("Format", M.format, { nargs = 0 })
+  vim.api.nvim_create_user_command("RetabEnable", M.retab_enable, { nargs = 0 })
+  vim.api.nvim_create_user_command("RetabDisable", M.retab_disable, { nargs = 0 })
+  vim.api.nvim_create_user_command("RetabToggle", M.retab_toggle, { nargs = 0 })
 end
 
 local function init_auto_format(buf)
