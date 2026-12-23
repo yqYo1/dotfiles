@@ -10,7 +10,9 @@ let
   helpers = import ./helpers.nix { inherit config lib pkgs; };
 
   stop = pkgs.writeShellScript "dsh-web-stop" ''
-    ${pkgs.coreutils}/bin/rm -f ${lib.escapeShellArg cfg.tokenFile}
+    set -eu
+    ${helpers.tokenBrokerGuard} ${lib.escapeShellArg cfg.tokenFile}
+    ${pkgs.coreutils}/bin/rm -f -- ${lib.escapeShellArg cfg.tokenFile}
   '';
 
   start = pkgs.writeShellScript "dsh-web-start" ''
@@ -32,16 +34,17 @@ let
 in
 {
   config = lib.mkIf cfg.enable {
-    assertions = [
-      {
-        assertion = cfg.publicHost != "";
-        message = "services.dshWeb.publicHost must be set to the browser-facing FQDN.";
-      }
-      {
-        assertion = cfg.tokenFile != "" && lib.hasPrefix "/" cfg.tokenFile;
-        message = "services.dshWeb.tokenFile must be an absolute path.";
-      }
-    ];
+    home.activation.checkDshTokenPaths = lib.hm.dag.entryBefore [
+      "checkLinkTargets"
+      "writeBoundary"
+    ] "${helpers.tokenBrokerGuard} ${lib.escapeShellArg cfg.tokenFile}";
+
+    # systemd needs the directory when applying the units' path restrictions.
+    home.activation.ensureDshTokenDir =
+      lib.hm.dag.entryBetween [ "reloadSystemd" ] [ "writeBoundary" ]
+        ''
+          (umask 077; run mkdir -p -- ${lib.escapeShellArg (builtins.dirOf cfg.tokenFile)})
+        '';
 
     # Add an ordering edge to Home Manager's reload hook without replacing its script.
     home.activation.reloadSystemd = lib.hm.dag.entryAfter [ "dshProfiles" ] (lib.mkDefault "");

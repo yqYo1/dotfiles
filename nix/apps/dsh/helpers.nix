@@ -23,9 +23,41 @@ let
       | ${pkgs.coreutils}/bin/cut -d/ -f1 \
       | ${pkgs.coreutils}/bin/head -n 1
   '';
+  # Resolve missing leaves too: the environment file can be a dangling symlink.
+  tokenBrokerGuard = pkgs.writeShellScript "dsh-token-broker-guard" ''
+    set -eu
+    resolve() {
+      ${pkgs.coreutils}/bin/realpath -m -- "$1" 2>/dev/null || {
+        echo 'dsh-web: cannot resolve tokenFile or brokerEnvironmentFile' >&2
+        exit 1
+      }
+    }
+    token_file="''${1:?}"
+    broker_file=${lib.escapeShellArg cfg.brokerEnvironmentFile}
+    token_canon=$(resolve "$token_file")
+    broker_canon=$(resolve "$broker_file")
+    if [[ "$token_canon" == "$broker_canon" || "$token_file" -ef "$broker_file" ]]; then
+      echo 'dsh-web: tokenFile and brokerEnvironmentFile must refer to different files' >&2
+      exit 1
+    fi
+    # A rename replaces a leaf symlink, so check its directory independently.
+    parent=$(resolve "''${token_file%/*}/")
+    for path in "$parent" "$token_canon"; do
+      case "$path" in
+        /tmp | /tmp/* | /var/tmp | /var/tmp/*)
+          echo 'dsh-web: tokenFile must be outside private temporary directories' >&2
+          exit 1 ;;
+      esac
+    done
+  '';
 in
 {
-  inherit publicUrl trustedHosts tailscaleAddress;
+  inherit
+    publicUrl
+    trustedHosts
+    tailscaleAddress
+    tokenBrokerGuard
+    ;
 
   waitForTailscale = pkgs.writeShellScript "dsh-wait-tailscale" ''
     set -eu

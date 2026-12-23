@@ -7,6 +7,7 @@
 
 let
   cfg = config.services.dshWeb;
+  helpers = import ./helpers.nix { inherit config lib pkgs; };
 
   tokenWatch = pkgs.writeShellApplication {
     name = "dsh-token-watch";
@@ -15,7 +16,10 @@ let
       pkgs.gnused
       pkgs.systemd
     ];
-    text = builtins.readFile ./token-watch.sh;
+    text = ''
+      readonly DSH_TOKEN_GUARD=${helpers.tokenBrokerGuard}
+    ''
+    + builtins.readFile ./token-watch.sh;
   };
 in
 {
