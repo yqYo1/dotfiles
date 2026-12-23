@@ -27,6 +27,17 @@ use the common profile. To override this selection, put the selector after
 - `nix run .#build -- --host NAME` selects a specific host. Replace `NAME`
   with a registered short hostname. An unknown name here is an error.
 
+`nix run .#generations` lists this user's Home Manager generations. It takes
+no host selector (`--host`/`--default` are rejected): the listing comes from
+the running user's profile, not from the flake configuration.
+
+## Optional Linux assets
+
+This generation deploys the WezTerm configuration but no WezTerm binary.
+It does not deploy `sway/`, `tofi/`, `emacs/` or `starship.toml`: the shell
+prompt is Powerlevel10k, and Home Manager generates the bat configuration
+instead of using `bat/config`.
+
 ## Shared machine configurations
 
 Register each machine file in [machines/default.nix](machines/default.nix).

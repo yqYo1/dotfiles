@@ -38,14 +38,21 @@ names fail evaluation.
 ```
 
 A package rename can disable a target, and an unrelated package with the
-same name can enable it. To opt out of the `agents` target, for example,
-set `programs.agent-skills.targets.agents.enable = false;`.
+same name can enable it. To opt out, set
+`programs.agent-skills.targets.<name>.enable` to `false`. Disable both
+`agents` and `codex` to stop syncing their shared `~/.agents/skills`.
+Activation warns about files left in a known managed destination after the
+last target is disabled. It does not remove them: inspect and move them
+aside if the agent should stop loading them.
 
-The `codex` and `agents` targets share `~/.agents/skills`. The sync writes
-that directory once, avoiding a second copy in `~/.codex/skills` that could
-produce duplicate listings.
+`CLAUDE_CONFIG_DIR` changes the Claude skills destination at activation, not
+where [Home Manager](../apps/xdg.nix) writes `claude/ccusage.json` under
+`$XDG_CONFIG_HOME`. Check the old directory when changing the destination.
 
 ## Existing directories
+
+Dry runs print the sync command without changing the directories. On a real
+switch, Home Manager's `-b` backup option does not cover the skill sync.
 
 Sync uses `rsync --delete`. Keep custom files out of managed directories.
 Activation stops if a non-empty target lacks `.agent-skills-managed.json`.

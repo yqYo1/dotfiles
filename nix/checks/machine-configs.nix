@@ -40,6 +40,7 @@ in
 assert builtins.all (host: builtins.isString (configuration host).activationPackage.drvPath) (
   builtins.attrNames machines
 );
+assert !(builtins.tryEval (resolve [ ./fixtures/bad-features.nix ])).success;
 assert
   !(builtins.tryEval (resolve [
     fixture
