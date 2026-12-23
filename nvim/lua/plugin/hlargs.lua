@@ -5,5 +5,5 @@ return {
   -- dependencies = {
   --   "nvim-treesitter/nvim-treesitter",
   -- },
-  opt = {},
+  opts = {},
 }

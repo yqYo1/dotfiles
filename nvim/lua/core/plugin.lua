@@ -69,4 +69,10 @@ function M.has(plugin)
   end
 end
 
+-- lazy.nvim may evaluate the signature fallback before Blink's cond.
+---@return boolean
+function M.blink_selected()
+  return M.has("blink.cmp") and not M.has("nvim-cmp") and not require("core.utils").is_vscode()
+end
+
 return M

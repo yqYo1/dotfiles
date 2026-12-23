@@ -1,7 +1,7 @@
 ---@type LazySpec
 return {
   "xzbdmw/colorful-menu.nvim",
-  opt = {
+  opts = {
     ls = {
       lua_ls = {
           -- Maybe you want to dim arguments a bit.

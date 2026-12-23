@@ -3,9 +3,23 @@ return {
   "ray-x/lsp_signature.nvim",
   version = "*",
   event = { "LspAttach" },
-  opt = {
-    hint_enable = false, -- disable hint on virtual text
-    bind = true,
+  -- Blink already provides signature help on insert.
+  cond = function()
+    return not require("core.utils").is_vscode() and not require("core.plugin").blink_selected()
+  end,
+  config = function(_, opts)
+    local sig = require("lsp_signature")
+    vim.api.nvim_create_autocmd("LspAttach", {
+      group = vim.api.nvim_create_augroup("LspSignatureAttach", {}),
+      callback = function(args)
+        if vim.bo[args.buf].filetype == "oil" then return end
+        sig.on_attach(opts, args.buf)
+      end,
+    })
+  end,
+  opts = {
+    hint_enable = false,
+    bind = false,
     handler_opts = {
       border = "rounded",
     },

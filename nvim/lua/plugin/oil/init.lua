@@ -1,5 +1,4 @@
 local is_vscode = require("core.utils").is_vscode
-local has_Snacks = require("core.plugin").has("snacks")
 local tb = require("core.utils").tb
 
 ---@type LazySpec
@@ -35,16 +34,6 @@ return {
       end
       vim.api.nvim_create_autocmd({ "BufEnter" }, { callback = openWithOil, nested = true })
       vim.api.nvim_create_autocmd({ "VimEnter" }, { callback = openWithOil })
-      if has_Snacks then
-        vim.api.nvim_create_autocmd("User", {
-          pattern = "OilActionsPost",
-          callback = function(event)
-            if event.data.actions.type == "move" then
-              require("snacks").rename.on_rename_file(event.data.actions.src_url, event.data.actions.dest_url)
-            end
-          end,
-        })
-      end
     end,
   },
   {
@@ -55,6 +44,6 @@ return {
       "stevearc/oil.nvim",
     },
     cond = not is_vscode(),
-    opt = {},
+    opts = {},
   },
 }

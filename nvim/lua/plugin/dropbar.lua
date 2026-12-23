@@ -3,7 +3,16 @@ return {
   "Bekaboo/dropbar.nvim",
   lazy = false,
   -- event = "VeryLazy",
-  config = function()
+  opts = {
+    bar = {
+      -- Neovim 0.13 no longer accepts BufModifiedSet.
+      update_events = {
+        buf = { "FileChangedShellPost", "TextChanged", "ModeChanged" },
+      },
+    },
+  },
+  config = function(_, opts)
+    require("dropbar").setup(opts)
     local dropbar_api = require("dropbar.api")
     vim.keymap.set("n", "<Leader>;", dropbar_api.pick, { desc = "Pick symbols in winbar" })
     vim.keymap.set("n", "[;", dropbar_api.goto_context_start, { desc = "Go to start of current context" })

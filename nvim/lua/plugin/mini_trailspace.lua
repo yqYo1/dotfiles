@@ -15,5 +15,5 @@ return {
       require('mini.trailspace').trim_last_lines()
     end,{})
   end,
-  opgx = {},
+  opts = {},
 }

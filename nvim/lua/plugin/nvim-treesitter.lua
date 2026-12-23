@@ -1,4 +1,3 @@
-local treesitter_path = vim.fs.joinpath(vim.fn.stdpath("data"), "/treesitter")
 local parser_list = {
   "bash",
   "c",
@@ -41,17 +40,18 @@ return {
   end,
   lazy = false,
   config = function()
-    require("nvim-treesitter").setup({
-      parser_install_dir = treesitter_path,
-    })
+    require("nvim-treesitter").setup({})
 
     vim.treesitter.language.register("bash", { "sh", "zsh" })
+    vim.treesitter.language.register("git_config", { "gitconfig" })
 
     vim.api.nvim_create_autocmd("FileType", {
-      pattern = parser_list,
       group = vim.api.nvim_create_augroup("nvim-treesitter_star", {}),
       callback = function(args)
-        vim.treesitter.start(args.buf)
+        local lang = vim.treesitter.language.get_lang(vim.bo[args.buf].filetype)
+        if not lang or not vim.tbl_contains(parser_list, lang) then return end
+        if not vim.treesitter.language.add(lang) then return end
+        vim.treesitter.start(args.buf, lang)
         vim.bo[args.buf].indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
       end,
     })
