@@ -19,6 +19,7 @@
 
   home.packages = with pkgs; [
     actionlint
+    actions-languageserver
     aicommit2
     arduino-language-server
     astro-language-server
@@ -63,6 +64,7 @@
     sheldon
     starship
     stylua
+    tombi
     tree-sitter
     ty
     typescript-language-server

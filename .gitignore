@@ -17,8 +17,8 @@
 /zsh/starship.zsh
 /PowerShell/env_api_key.ps1
 /aquaproj-aqua/log.txt
-/nvim/lua/cli/node_server/node_modules
-/nvim/lun/cli/python_tools/.venv
+/nvim/lua/cli/node_tools/node_modules
+/nvim/lua/cli/python_tools/.venv
 /nvim/lazy-lock.json
 /CorvusSKK/userdict.txt
 /lazygit/state.yml

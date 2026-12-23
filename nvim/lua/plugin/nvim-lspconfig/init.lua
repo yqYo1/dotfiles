@@ -1,4 +1,5 @@
 local is_vscode = require("core.utils").is_vscode
+local nix_managed = require("core.utils").is_nix_managed_config()
 
 return {
   -- {
@@ -8,10 +9,7 @@ return {
     "neovim/nvim-lspconfig",
     event = { "VeryLazy" },
     cond = not is_vscode(),
-    dependencies = {
-      "python_tools",
-      "node_tools",
-    },
+    dependencies = nix_managed and {} or { "python_tools", "node_tools" },
     init = function()
       require("core.plugin").on_attach(function(client, bufnr)
         local exclude_ft = { "oil" }
@@ -34,6 +32,9 @@ return {
           return opts
         end)()
       )
+      if nix_managed then
+        vim.lsp.config("gh_actions_ls", { cmd = { "actions-languageserver", "--stdio" } })
+      end
       vim.lsp.enable({
         -- lua
         "lua_ls",
