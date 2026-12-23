@@ -104,10 +104,13 @@ impl Config {
             return Err("DSH_BROKER_PORT must not be 0".into());
         }
 
-        let public_https = env::var("DSH_PUBLIC_HTTPS")
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        let add_secure = !matches!(public_https.as_str(), "0" | "false" | "no");
+        let add_secure = match env::var("DSH_PUBLIC_HTTPS") {
+            Ok(value) => parse_public_https(&value)?,
+            Err(env::VarError::NotPresent) => true,
+            Err(env::VarError::NotUnicode(_)) => {
+                return Err("DSH_PUBLIC_HTTPS must be 1/0, true/false, yes/no or on/off".into());
+            }
+        };
 
         let secret = broker_env::secret()?;
 
@@ -139,6 +142,44 @@ impl Config {
 struct App {
     config: Config,
     client: reqwest::Client,
+}
+
+/// Headers DSH's device-identity code reads on the index exchange and
+/// cookie validation: exactly `User-Agent`, `Sec-CH-UA-Mobile` and
+/// `Sec-CH-UA-Platform`. Forward only these three and nothing else from
+/// the browser request.
+const DEVICE_HEADERS: [HeaderName; 3] = [
+    HeaderName::from_static("user-agent"),
+    HeaderName::from_static("sec-ch-ua-mobile"),
+    HeaderName::from_static("sec-ch-ua-platform"),
+];
+
+/// Parse `DSH_PUBLIC_HTTPS`. Unset keeps the secure default; the
+/// values Home Manager emits (`0`/`1`) and the existing aliases stay valid;
+/// anything else is a startup error rather than silently treated as true.
+fn parse_public_https(value: &str) -> Result<bool, String> {
+    match value.to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Ok(true),
+        "0" | "false" | "no" | "off" => Ok(false),
+        _ => Err("DSH_PUBLIC_HTTPS must be 1/0, true/false, yes/no or on/off".into()),
+    }
+}
+
+/// Drop every query part whose percent-decoded key is exactly `token`,
+/// preserving the raw encoding, order and duplicates of all other fields.
+/// Decoding the key (via the `percent-encoding` crate, already transitive)
+/// is required because e.g. `tok%65n=…` decodes to `token` and must not
+/// survive to the exchange.
+fn strip_token_query(query: &str) -> String {
+    query
+        .split('&')
+        .filter(|part| {
+            let key = part.split('=').next().unwrap_or_default();
+            percent_encoding::percent_decode_str(key).decode_utf8_lossy() != "token"
+        })
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("&")
 }
 
 struct Upstream {
@@ -173,7 +214,12 @@ impl FetchError {
 }
 
 impl App {
-    async fn fetch(&self, path: &str, cookie: Option<&str>) -> Result<Upstream, FetchError> {
+    async fn fetch(
+        &self,
+        path: &str,
+        cookie: Option<&str>,
+        device_headers: &HeaderMap,
+    ) -> Result<Upstream, FetchError> {
         let url = format!(
             "{}{}",
             self.config.upstream.as_str().trim_end_matches('/'),
@@ -185,6 +231,11 @@ impl App {
             .header(header::HOST, self.config.public_host.clone());
         if let Some(cookie) = cookie {
             request = request.header(header::COOKIE, cookie);
+        }
+        for name in DEVICE_HEADERS {
+            if let Some(value) = device_headers.get(&name) {
+                request = request.header(name, value.clone());
+            }
         }
 
         let mut response = request.send().await.map_err(|error| {
@@ -355,13 +406,7 @@ fn relay(upstream: Upstream, add_secure: bool) -> Response<Body> {
 
 async fn index(State(app): State<Arc<App>>, request: Request<Body>) -> Response<Body> {
     let uri = request.uri().clone();
-    let query = uri
-        .query()
-        .unwrap_or_default()
-        .split('&')
-        .filter(|part| !part.is_empty() && *part != "token" && !part.starts_with("token="))
-        .collect::<Vec<_>>()
-        .join("&");
+    let query = strip_token_query(uri.query().unwrap_or_default());
     let validation_path = if query.is_empty() {
         "/".to_string()
     } else {
@@ -377,7 +422,10 @@ async fn index(State(app): State<Arc<App>>, request: Request<Body>) -> Response<
     // Any cookie is validated as-is. Depending on a cookie name would turn a
     // rename upstream into an endless 303 loop.
     if let Some(cookie) = cookie.as_deref() {
-        match app.fetch(&validation_path, Some(cookie)).await {
+        match app
+            .fetch(&validation_path, Some(cookie), request.headers())
+            .await
+        {
             Ok(upstream) if upstream.status != StatusCode::UNAUTHORIZED => {
                 return relay(upstream, app.config.add_secure);
             }
@@ -409,7 +457,7 @@ async fn index(State(app): State<Arc<App>>, request: Request<Body>) -> Response<
     } else {
         format!("/?{query}&token={token}")
     };
-    match app.fetch(&exchange_path, None).await {
+    match app.fetch(&exchange_path, None, request.headers()).await {
         Ok(upstream) => relay(upstream, app.config.add_secure),
         Err(error) => error.response(),
     }
@@ -617,6 +665,19 @@ mod tests {
         }
     }
 
+    /// Shared setup: spawn a fake upstream in `mode` behind the broker with
+    /// a token file. Returns the broker address and the exchange counter.
+    async fn serve_broker(mode: &'static str, max_body: usize) -> (SocketAddr, Arc<AtomicUsize>) {
+        let exchanges = Arc::new(AtomicUsize::new(0));
+        let upstream = upstream(mode, exchanges.clone()).await;
+        let app = Arc::new(App {
+            config: config(upstream, token_file(), max_body),
+            client: http_client().unwrap(),
+        });
+        let addr = serve(app).await;
+        (addr, exchanges)
+    }
+
     async fn serve(app: Arc<App>) -> SocketAddr {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -624,6 +685,15 @@ mod tests {
             axum::serve(listener, router(app)).await.unwrap();
         });
         addr
+    }
+
+    fn header_or_missing(request: &Request<Body>, name: &str) -> String {
+        request
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("missing")
+            .to_string()
     }
 
     async fn upstream(mode: &'static str, exchanges: Arc<AtomicUsize>) -> SocketAddr {
@@ -687,6 +757,19 @@ mod tests {
                                     "dsh-auth-x=securevalue; Path=/; HttpOnly",
                                 )
                                 .header("x-query", query)
+                                .header(
+                                    "x-echo-user-agent",
+                                    header_or_missing(&request, "user-agent"),
+                                )
+                                .header(
+                                    "x-echo-mobile",
+                                    header_or_missing(&request, "sec-ch-ua-mobile"),
+                                )
+                                .header(
+                                    "x-echo-platform",
+                                    header_or_missing(&request, "sec-ch-ua-platform"),
+                                )
+                                .header("x-echo-ua", header_or_missing(&request, "sec-ch-ua"))
                                 .body(Body::from(""))
                                 .unwrap();
                         }
@@ -699,6 +782,19 @@ mod tests {
                         if has_cookie && mode != "reject-cookie" {
                             return Response::builder()
                                 .status(StatusCode::OK)
+                                .header(
+                                    "x-echo-user-agent",
+                                    header_or_missing(&request, "user-agent"),
+                                )
+                                .header(
+                                    "x-echo-mobile",
+                                    header_or_missing(&request, "sec-ch-ua-mobile"),
+                                )
+                                .header(
+                                    "x-echo-platform",
+                                    header_or_missing(&request, "sec-ch-ua-platform"),
+                                )
+                                .header("x-echo-ua", header_or_missing(&request, "sec-ch-ua"))
                                 .body(Body::from("index"))
                                 .unwrap();
                         }
@@ -748,13 +844,7 @@ mod tests {
 
     #[tokio::test]
     async fn adds_secure_without_matching_the_value() {
-        let exchanges = Arc::new(AtomicUsize::new(0));
-        let upstream = upstream("ok", exchanges).await;
-        let app = Arc::new(App {
-            config: config(upstream, token_file(), 1024),
-            client: http_client().unwrap(),
-        });
-        let addr = serve(app).await;
+        let (addr, _exchanges) = serve_broker("ok", 1024).await;
 
         let response = request(addr, reqwest::Method::GET, None, "secret").await;
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
@@ -769,13 +859,7 @@ mod tests {
 
     #[tokio::test]
     async fn relays_a_valid_cookie_without_exchanging_the_token() {
-        let exchanges = Arc::new(AtomicUsize::new(0));
-        let upstream = upstream("ok", exchanges.clone()).await;
-        let app = Arc::new(App {
-            config: config(upstream, token_file(), 1024),
-            client: http_client().unwrap(),
-        });
-        let addr = serve(app).await;
+        let (addr, exchanges) = serve_broker("ok", 1024).await;
 
         let response = request(addr, reqwest::Method::GET, Some("dsh-auth-ok=1"), "secret").await;
         assert_eq!(response.status(), StatusCode::OK);
@@ -785,13 +869,7 @@ mod tests {
 
     #[tokio::test]
     async fn exchanges_the_token_when_the_cookie_is_rejected() {
-        let exchanges = Arc::new(AtomicUsize::new(0));
-        let upstream = upstream("reject-cookie", exchanges.clone()).await;
-        let app = Arc::new(App {
-            config: config(upstream, token_file(), 1024),
-            client: http_client().unwrap(),
-        });
-        let addr = serve(app).await;
+        let (addr, exchanges) = serve_broker("reject-cookie", 1024).await;
 
         let response = request(addr, reqwest::Method::GET, Some("dsh-auth-old=1"), "secret").await;
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
@@ -816,13 +894,7 @@ mod tests {
 
     #[tokio::test]
     async fn rejects_an_oversized_body() {
-        let exchanges = Arc::new(AtomicUsize::new(0));
-        let upstream = upstream("oversized", exchanges).await;
-        let app = Arc::new(App {
-            config: config(upstream, token_file(), 128),
-            client: http_client().unwrap(),
-        });
-        let addr = serve(app).await;
+        let (addr, _exchanges) = serve_broker("oversized", 128).await;
 
         let response = request(addr, reqwest::Method::GET, Some("dsh-auth-ok=1"), "secret").await;
         assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
@@ -830,13 +902,7 @@ mod tests {
 
     #[tokio::test]
     async fn answers_head_without_a_body() {
-        let exchanges = Arc::new(AtomicUsize::new(0));
-        let upstream = upstream("ok", exchanges).await;
-        let app = Arc::new(App {
-            config: config(upstream, token_file(), 1024),
-            client: http_client().unwrap(),
-        });
-        let addr = serve(app).await;
+        let (addr, _exchanges) = serve_broker("ok", 1024).await;
 
         let response = request(addr, reqwest::Method::HEAD, Some("dsh-auth-ok=1"), "secret").await;
         assert_eq!(response.status(), StatusCode::OK);
@@ -845,13 +911,7 @@ mod tests {
 
     #[tokio::test]
     async fn rejects_a_wrong_secret() {
-        let exchanges = Arc::new(AtomicUsize::new(0));
-        let upstream = upstream("ok", exchanges).await;
-        let app = Arc::new(App {
-            config: config(upstream, token_file(), 1024),
-            client: http_client().unwrap(),
-        });
-        let addr = serve(app).await;
+        let (addr, _exchanges) = serve_broker("ok", 1024).await;
 
         let response = request(addr, reqwest::Method::GET, None, "wrong").await;
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
@@ -859,13 +919,7 @@ mod tests {
 
     #[tokio::test]
     async fn proxies_non_index_requests_to_the_upstream() {
-        let exchanges = Arc::new(AtomicUsize::new(0));
-        let upstream = upstream("ok", exchanges).await;
-        let app = Arc::new(App {
-            config: config(upstream, token_file(), 1024),
-            client: http_client().unwrap(),
-        });
-        let addr = serve(app).await;
+        let (addr, _exchanges) = serve_broker("ok", 1024).await;
 
         let response = reqwest::Client::new()
             .get(format!("http://{addr}/asset"))
@@ -879,13 +933,7 @@ mod tests {
 
     #[tokio::test]
     async fn rejects_non_index_requests_without_the_secret() {
-        let exchanges = Arc::new(AtomicUsize::new(0));
-        let upstream = upstream("ok", exchanges).await;
-        let app = Arc::new(App {
-            config: config(upstream, token_file(), 1024),
-            client: http_client().unwrap(),
-        });
-        let addr = serve(app).await;
+        let (addr, _exchanges) = serve_broker("ok", 1024).await;
 
         let response = reqwest::Client::new()
             .get(format!("http://{addr}/asset"))
@@ -897,13 +945,7 @@ mod tests {
 
     #[tokio::test]
     async fn preserves_the_client_host_for_the_upstream() {
-        let exchanges = Arc::new(AtomicUsize::new(0));
-        let upstream = upstream("ok", exchanges).await;
-        let app = Arc::new(App {
-            config: config(upstream, token_file(), 1024),
-            client: http_client().unwrap(),
-        });
-        let addr = serve(app).await;
+        let (addr, _exchanges) = serve_broker("ok", 1024).await;
 
         let response = reqwest::Client::new()
             .get(format!("http://{addr}/host"))
@@ -918,13 +960,7 @@ mod tests {
 
     #[tokio::test]
     async fn adds_secure_to_proxied_cookies() {
-        let exchanges = Arc::new(AtomicUsize::new(0));
-        let upstream = upstream("ok", exchanges).await;
-        let app = Arc::new(App {
-            config: config(upstream, token_file(), 1024),
-            client: http_client().unwrap(),
-        });
-        let addr = serve(app).await;
+        let (addr, _exchanges) = serve_broker("ok", 1024).await;
 
         let response = reqwest::Client::new()
             .get(format!("http://{addr}/connect"))
@@ -944,13 +980,7 @@ mod tests {
 
     #[tokio::test]
     async fn does_not_forward_the_broker_secret_to_dsh() {
-        let exchanges = Arc::new(AtomicUsize::new(0));
-        let upstream = upstream("ok", exchanges).await;
-        let app = Arc::new(App {
-            config: config(upstream, token_file(), 1024),
-            client: http_client().unwrap(),
-        });
-        let addr = serve(app).await;
+        let (addr, _exchanges) = serve_broker("ok", 1024).await;
 
         let response = reqwest::Client::new()
             .get(format!("http://{addr}/secret"))
@@ -964,13 +994,7 @@ mod tests {
 
     #[tokio::test]
     async fn proxies_non_get_index_requests_to_the_upstream() {
-        let exchanges = Arc::new(AtomicUsize::new(0));
-        let upstream = upstream("ok", exchanges).await;
-        let app = Arc::new(App {
-            config: config(upstream, token_file(), 1024),
-            client: http_client().unwrap(),
-        });
-        let addr = serve(app).await;
+        let (addr, _exchanges) = serve_broker("ok", 1024).await;
 
         let response = reqwest::Client::new()
             .post(format!("http://{addr}/"))
@@ -984,13 +1008,7 @@ mod tests {
 
     #[tokio::test]
     async fn strips_bare_and_valued_token_parameters() {
-        let exchanges = Arc::new(AtomicUsize::new(0));
-        let upstream = upstream("ok", exchanges).await;
-        let app = Arc::new(App {
-            config: config(upstream, token_file(), 1024),
-            client: http_client().unwrap(),
-        });
-        let addr = serve(app).await;
+        let (addr, _exchanges) = serve_broker("ok", 1024).await;
 
         let response = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -1010,13 +1028,7 @@ mod tests {
 
     #[tokio::test]
     async fn preserves_the_index_query_string() {
-        let exchanges = Arc::new(AtomicUsize::new(0));
-        let upstream = upstream("ok", exchanges.clone()).await;
-        let app = Arc::new(App {
-            config: config(upstream, token_file(), 1024),
-            client: http_client().unwrap(),
-        });
-        let addr = serve(app).await;
+        let (addr, exchanges) = serve_broker("ok", 1024).await;
 
         let response = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -1066,5 +1078,96 @@ mod tests {
         socket.send(Message::Text("hello".into())).await.unwrap();
         let reply = socket.next().await.unwrap().unwrap();
         assert_eq!(reply.to_text().unwrap(), "hello");
+    }
+
+    #[test]
+    fn public_https_rejects_unrecognized_values() {
+        for value in ["1", "true", "TRUE", "yes", "on"] {
+            assert_eq!(parse_public_https(value), Ok(true), "{value:?}");
+        }
+        for value in ["0", "false", "FALSE", "no", "off"] {
+            assert_eq!(parse_public_https(value), Ok(false), "{value:?}");
+        }
+        for value in ["", "2", "tru", "enabled", " 1", "1 ", "y"] {
+            let error = parse_public_https(value).unwrap_err();
+            assert!(error.contains("DSH_PUBLIC_HTTPS"), "{error}");
+        }
+    }
+
+    #[test]
+    fn strip_token_query_decodes_keys_and_preserves_the_rest() {
+        assert_eq!(strip_token_query("tok%65n=bad&app=x"), "app=x");
+        assert_eq!(strip_token_query("%74oken=bad"), "");
+        assert_eq!(strip_token_query("token&token=&a=1&token=x"), "a=1");
+        // Raw encoding, order and duplicates of unrelated fields survive.
+        assert_eq!(
+            strip_token_query("b=%2F&a=1&a=2&c&d=%26"),
+            "b=%2F&a=1&a=2&c&d=%26"
+        );
+        // Only exact decoded key `token` is dropped.
+        assert_eq!(strip_token_query("tokens=1&Token=2"), "tokens=1&Token=2");
+        assert_eq!(strip_token_query(""), "");
+        assert_eq!(strip_token_query("tok%zz=1"), "tok%zz=1");
+    }
+
+    #[tokio::test]
+    async fn forwards_device_headers_on_exchange_and_validation() {
+        let (addr, exchanges) = serve_broker("ok", 1024).await;
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+
+        // Exchange (no cookie) and validation (valid cookie) share this assert.
+        for (cookie, status) in [
+            (None, StatusCode::SEE_OTHER),
+            (Some("dsh-auth-ok=1"), StatusCode::OK),
+        ] {
+            let mut request = client
+                .get(format!("http://{addr}/"))
+                .header(SECRET_HEADER, "secret");
+            if let Some(cookie) = cookie {
+                request = request.header(header::COOKIE, cookie);
+            }
+            let response = request
+                .header(header::USER_AGENT, "BrokerTest/1.0 Mobile")
+                .header("sec-ch-ua-mobile", "?1")
+                .header("sec-ch-ua-platform", "\"Android\"")
+                .header("sec-ch-ua", "\"Not-A.Brand\";v=\"99\"")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), status);
+            assert_eq!(
+                response.headers().get("x-echo-user-agent").unwrap(),
+                "BrokerTest/1.0 Mobile"
+            );
+            assert_eq!(response.headers().get("x-echo-mobile").unwrap(), "?1");
+            assert_eq!(
+                response.headers().get("x-echo-platform").unwrap(),
+                "\"Android\""
+            );
+            assert_eq!(response.headers().get("x-echo-ua").unwrap(), "missing");
+        }
+        assert_eq!(exchanges.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn encoded_token_key_does_not_reach_the_exchange() {
+        let (addr, exchanges) = serve_broker("ok", 1024).await;
+
+        let response = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap()
+            .get(format!("http://{addr}/?tok%65n=bad&app=x&z=%2F"))
+            .header(SECRET_HEADER, "secret")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        let query = response.headers().get("x-query").unwrap().to_str().unwrap();
+        assert_eq!(query, "app=x&z=%2F&token=tok123", "query: {query}");
+        assert_eq!(exchanges.load(Ordering::SeqCst), 1);
     }
 }
