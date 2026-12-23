@@ -3,14 +3,17 @@
 ## Before switching
 
 If `~/.dsh` or `~/.dsh/profiles` exists, it must be a directory, not a
-symlink. Back up any previously managed profiles that [profiles.nix](profiles.nix)
-disables: `removeOrphanProfiles` removes them on activation.
+symlink. Edits inside a managed profile survive while its definition is
+unchanged. Before replacing or removing a profile, activation checks it
+against its previous Nix store contents. If local edits would be lost,
+the previous contents cannot be verified, or a `.NAME.previous` backup
+would be overwritten, move the reported path aside and switch again.
 
 [Home Manager](program.nix) manages `~/.dsh/cordis.patch.yml` as a read-only
 file. `nix run .` backs up an existing regular file as `cordis.patch.yml.backup`
 rather than merging it. If that backup would be overwritten, the switch stops.
-After switching, copy any unrelated overrides you still need into the relevant
-profile's `cordis.patch.yml`. Rollback does not restore the backup.
+Rollback does not restore the backup. This backup does not cover individual
+profiles. Keep persistent overrides in [profiles.nix](profiles.nix).
 
 ## Managed defaults
 
