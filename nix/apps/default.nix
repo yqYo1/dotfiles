@@ -10,7 +10,7 @@
     ./direnv.nix
     ./dsh
     ./eza.nix
-    ./lazygit.nix
+    ./lazygit
     ./nh.nix
     ./opencode.nix
     ./shell
