@@ -39,7 +39,7 @@ packages:
   - name: rhysd/actionlint@v1.7.12
   - name: rhysd/vim-startuptime@v1.3.2
   - name: rossmacarthur/sheldon@0.8.6
-  - name: rust-lang/rust-analyzer@2026-12-14
+  - name: rust-lang/rust-analyzer@2026-12-21
   - name: sharkdp/bat@v0.27.0
   - name: sharkdp/fd@v10.5.2
   - name: starship/starship@v1.28.1
