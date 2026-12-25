@@ -233,8 +233,10 @@ function M.format_diagnostic_message(diagnostic)
   end
 
   local code_str
-  if code then
+  if code and source then
     code_str = string.format("(%s: %s)", source, code)
+  elseif code then
+    code_str = string.format("(%s)", code)
   elseif source then
     code_str = string.format("(%s)", source)
   else

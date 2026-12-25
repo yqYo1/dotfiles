@@ -1,16 +1,8 @@
-local is_vscode = require("core.utils").is_vscode
-
-local function has_cmp()
-  return require("core.plugin").has("nvim-cmp")
-end
-
 ---@type LazySpec
 return {
   "saghen/blink.cmp",
   version = "*",
-  cond = function()
-    return not (has_cmp() or is_vscode())
-  end,
+  cond = require("core.plugin").blink_selected,
   event = { "InsertEnter", "CmdLineEnter" },
   dependencies = {
     "xzbdmw/colorful-menu.nvim",

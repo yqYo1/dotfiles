@@ -8,8 +8,8 @@ return {
   config = function()
     local null_ls = require("null-ls")
     null_ls.setup({
+      diagnostics_format = "#{m} (#{s}: #{c})",
       sources = {
-        diagnostics_format = "#{m} (#{s}: #{c})",
         null_ls.builtins.formatting.stylua,
       },
     })

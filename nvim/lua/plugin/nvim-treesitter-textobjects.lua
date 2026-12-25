@@ -4,7 +4,7 @@ return {
   branch = "main",
   event = { "VeryLazy" },
   ---@type TSTextObjects.UserConfig
-  opt = {
+  opts = {
     select = {
       lookahead = true,
     },
