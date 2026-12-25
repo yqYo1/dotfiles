@@ -1,4 +1,8 @@
-{ pkgs, config }:
+{
+  pkgs,
+  config,
+  profileGuard,
+}:
 
 let
   cfg = config.programs.dsh;
@@ -30,7 +34,13 @@ pkgs.runCommand "dsh-profiles" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
   if ${preflight} 2>/dev/null; then echo 'Accepted backup collision' >&2; exit 1; fi
   ln -sf ${config.home.file.".dsh/cordis.patch.yml".source} "$patch"
   ${preflight}
+  # Reuse the exact stamps from dsh-nix for the pre-switch comparison.
+  mkdir -p "$out/stamps"
+  ${profileGuard} "$out" 1
   ${config.home.activation.dshProfiles.data}
+  while IFS= read -r name; do
+    cp "$DSH_HOME/profiles/$name/.dsh-nix-stamp" "$out/stamps/$name"
+  done < "$DSH_HOME/.dsh-nix-managed-profiles"
 
   # DSH would silently synthesize a missing profile during --dump-config.
   for profile in ${pkgs.lib.escapeShellArgs (builtins.filter managed profiles)}; do
@@ -43,7 +53,8 @@ pkgs.runCommand "dsh-profiles" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
   disabled() {
     echo "Checking $1: $2"
     id="$2" yq -e '
-      .[] | select(.id == strenv(id)) | ((.disabled | tag) == "!!bool" and .disabled == true)
+      [.[] | select(.id == strenv(id))] | select(length == 1) | .[0]
+      | ((.disabled | tag) == "!!bool" and .disabled == true)
     ' "$1.yml"
   }
 
@@ -66,10 +77,27 @@ pkgs.runCommand "dsh-profiles" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
   disabled web product-analytics
   echo "Checking web: workspace-controller"
   dataHome=${pkgs.lib.escapeShellArg config.xdg.dataHome} yq -e '
-    .[] | select(.id == "workspace-controller")
+    [.[] | select(.id == "workspace-controller")] | select(length == 1) | .[0]
     | select((has("disabled") | not) or (.disabled | tag) == "!!null" or
              ((.disabled | tag) == "!!bool" and .disabled == false))
     | ((.config.documentsDirectory | tag) == "!!str" and .config.documentsDirectory == strenv(dataHome))
   ' web.yml
-  touch "$out"
+  # --dump-config writes the same empty root document as a normal boot.
+  web="$DSH_HOME/profiles/web"
+  cp "$web/cordis.yml" "$out/cordis.yml"
+  if [[ -f $out/stamps/web ]]; then
+    mkdir -p next/stamps removed/stamps
+    cp "$out/cordis.yml" next/
+    cp "$out/cordis.yml" removed/
+    touch next/stamps/web
+    ${profileGuard} next 0
+    ${profileGuard} removed 1
+    mkdir "$DSH_HOME/profiles/.web.previous"
+    if ${profileGuard} next 0 2>/dev/null; then echo 'Accepted stale backup' >&2; exit 1; fi
+    rmdir "$DSH_HOME/profiles/.web.previous"
+    printf '\n# local edit\n' >> "$web/cordis.patch.yml"
+    ${profileGuard} "$out" 1
+    if ${profileGuard} next 0 2>/dev/null; then echo 'Accepted edited profile' >&2; exit 1; fi
+    if ${profileGuard} removed 1 2>/dev/null; then echo 'Accepted edited orphan' >&2; exit 1; fi
+  fi
 ''

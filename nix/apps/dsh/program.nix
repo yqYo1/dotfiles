@@ -30,6 +30,18 @@ let
     fi
   '';
 
+  profileGuard = pkgs.writeShellScript "check-dsh-profile-changes" ''
+    export PATH=${
+      lib.makeBinPath [
+        pkgs.diffutils
+        pkgs.gnugrep
+        pkgs.rsync
+      ]
+    }
+    ${builtins.readFile ./check-profile-changes.sh}
+  '';
+  checkedProfiles = import ./check-profiles.nix { inherit pkgs config profileGuard; };
+
   disable = id: {
     inherit id;
     disabled = true;
@@ -63,7 +75,13 @@ in
     message = "programs.dsh.homePatchesFile must not be null while DSH is enabled";
   };
 
-  home.checks = lib.optional cfg.enable (import ./check-profiles.nix { inherit pkgs config; });
+  home.checks = lib.optional cfg.enable checkedProfiles;
+
+  home.activation.checkDshProfiles = lib.mkIf cfg.enable (
+    lib.hm.dag.entryBetween [ "writeBoundary" ] [ "checkDshRoots" ] ''
+      ${profileGuard} ${checkedProfiles} ${if cfg.removeOrphanProfiles then "1" else "0"}
+    ''
+  );
 
   home.activation.checkDshRoots = lib.mkIf cfg.enable (
     lib.hm.dag.entryBefore [ "checkLinkTargets" "writeBoundary" ] dshRootsGuard
