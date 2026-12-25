@@ -229,6 +229,10 @@
                   name = "broker-env";
                   path = import ./nix/checks/dsh-broker-env.nix { inherit lib pkgs enabled; };
                 }
+                {
+                  name = "web-options";
+                  path = import ./nix/apps/dsh/check-web-options.nix { inherit lib pkgs; };
+                }
               ]
             );
 

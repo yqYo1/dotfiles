@@ -51,7 +51,15 @@ Traefik sends all requests, including WebSocket upgrades, to the
 broker forwards them to [DSH Web](web.nix) on the same port at a random
 loopback address chosen on each start. If you change
 `settings.services.dshWeb.port`, adjust the backend, network rules and
-checks below to match.
+checks below to match. Use a fixed port from 1 through 65535. TLS terminates
+at Traefik; `publicHttps` describes the browser connection, not the HTTP hop
+from the broker to DSH. Add trusted authorities via `extraTrustedHosts`,
+not `extraArgs`.
+
+Keep `tokenFile` separate from `brokerEnvironmentFile`, including through
+links. The watcher replaces the token on launch and the Web service deletes
+it on stop. Use a location outside `/tmp` and `/var/tmp` so the watcher
+and broker can see the same file despite their private temporary directories.
 
 ### Broker secret
 

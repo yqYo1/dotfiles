@@ -19,6 +19,8 @@ let
       modules = [
         ../apps/dsh/options.nix
         ../apps/dsh/service.nix
+        # This fixture checks option merging. check-web-options evaluates the assertions.
+        { options.assertions = lib.mkOption { type = lib.types.listOf lib.types.raw; }; }
       ]
       ++ modules;
     };

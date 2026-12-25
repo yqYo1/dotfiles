@@ -89,7 +89,8 @@ in
         ExecCondition = "${broker} --check-secret";
         ExecStart = "${start}";
         Restart = "on-failure";
-        RestartSec = 3;
+        # Without the startup wait, stay below ten attempts in 300 seconds.
+        RestartSec = if cfg.waitForTailscale then 3 else 31;
         TimeoutStartSec = 150;
         MemoryMax = "64M";
         TasksMax = 64;
