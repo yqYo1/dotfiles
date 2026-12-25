@@ -1,50 +1,25 @@
-# Every cmd/* flake must pin the same nixpkgs as the root.
-{
-  lib,
-  pkgs,
-}:
-
+# Check both the standalone lock and the root's view of each command.
+{ lib, pkgs }:
 let
-  cmdEntries = builtins.readDir ../../cmd;
-  cmdSubflakes = builtins.filter (
-    name: cmdEntries.${name} == "directory" && builtins.pathExists (../../cmd + "/${name}/flake.nix")
-  ) (builtins.attrNames cmdEntries);
-  flakeLock = builtins.fromJSON (builtins.readFile ../../flake.lock);
-  rootInputs = flakeLock.nodes.root.inputs;
-  rootNixpkgs = flakeLock.nodes.${rootInputs.nixpkgs}.locked;
-  subflakeProblems = lib.concatMap (
-    name:
-    let
-      lockPath = ../../cmd + "/${name}/flake.lock";
-      subLock =
-        if builtins.pathExists lockPath then builtins.fromJSON (builtins.readFile lockPath) else null;
-      lockOk =
-        subLock != null
-        && subLock.nodes ? nixpkgs
-        && (subLock.nodes.nixpkgs.locked.narHash or null) == rootNixpkgs.narHash;
-      inputLockOk =
-        !(builtins.hasAttr name rootInputs)
-        || (
-          let
-            input = flakeLock.nodes.${rootInputs.${name}};
-            inputNixpkgs = (input.inputs or { }).nixpkgs or null;
-          in
-          inputNixpkgs != null
-          && (flakeLock.nodes.${inputNixpkgs}.locked.narHash or null) == rootNixpkgs.narHash
-        );
-    in
+  inherit (import ./flake-lock-plan.nix) plan resolveLock;
+  fixture = resolveLock "fixture" (
+    builtins.fromJSON (builtins.readFile ./fixtures/flake-lock-sync/resolver.json)
+  );
+  problems = lib.concatMap (
+    child:
     lib.optional (
-      !lockOk
-    ) "cmd/${name}/flake.lock: nixpkgs does not match the root; run `nix flake update` in cmd/${name}"
+      child.ownNarHash != plan.locked.narHash
+    ) "${child.path}: nixpkgs does not match the root; update cmd/${child.name}"
     ++ lib.optional (
-      builtins.hasAttr name rootInputs && !inputLockOk
-    ) "cmd/${name}: root flake.lock maps its nixpkgs to a different revision; run `nix flake lock`"
-  ) cmdSubflakes;
+      child.rootChildNarHash != null && child.rootChildNarHash != plan.locked.narHash
+    ) "flake.lock: refresh the nixpkgs mapping for ${child.name}"
+  ) plan.subflakes;
 in
-if subflakeProblems != [ ] then
-  throw (
-    "subflake inputs are out of sync with the root flake:\n"
-    + lib.concatStringsSep "\n" subflakeProblems
-  )
+assert fixture.resolve "nixpkgs" == "nixpkgs_9";
+assert fixture.nixpkgs (fixture.resolve "sub") == "nixpkgs_9";
+assert !(builtins.tryEval (fixture.resolve "loop")).success;
+assert !(builtins.tryEval (fixture.resolve "missing")).success;
+if problems != [ ] then
+  throw "subflake inputs are out of sync with the root flake:\n${lib.concatStringsSep "\n" problems}"
 else
   pkgs.runCommand "flake-lock-sync" { } "touch $out"

@@ -1,0 +1,18 @@
+{
+  "version": 7,
+  "root": "workspace",
+  "nodes": {
+    "workspace": {
+      "inputs": {
+        "loop": ["loop"],
+        "nixpkgs": ["upstream", "nixpkgs"],
+        "sub": "sub_1",
+        "upstream": "upstream_2"
+      }
+    },
+    "upstream_2": { "inputs": { "nixpkgs": "nixpkgs_9" } },
+    "sub_1": { "inputs": { "nixpkgs": ["nixpkgs"] } },
+    "nixpkgs_9": { "locked": { "narHash": "selected" } },
+    "nixpkgs": { "locked": { "narHash": "decoy" } }
+  }
+}
