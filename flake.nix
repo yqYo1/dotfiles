@@ -117,23 +117,27 @@
           };
 
           mkHmApp =
-            name: command:
+            name: text:
             let
               app = pkgs.writeShellApplication {
                 name = "hm-${name}";
                 runtimeInputs = [
                   home-manager.packages.${system}.home-manager
                 ];
-                text = ''
-                  ${selectHome}
-                  exec home-manager ${command} --flake ".#$target" "$@"
-                '';
+                inherit text;
               };
             in
             {
               type = "app";
               program = "${app}/bin/hm-${name}";
             };
+
+          mkHostApp =
+            name: command:
+            mkHmApp name ''
+              ${selectHome}
+              exec home-manager ${command} --flake ".#$target" "$@"
+            '';
         in
         {
           checks.machine-configs = import ./nix/checks/machine-configs.nix {
@@ -229,9 +233,18 @@
             );
 
           apps = rec {
-            switch = mkHmApp "switch" "switch -b backup";
-            build = mkHmApp "build" "build";
-            generations = mkHmApp "generations" "generations";
+            switch = mkHostApp "switch" "switch -b backup";
+            build = mkHostApp "build" "build";
+            generations = mkHmApp "generations" ''
+              for arg in "$@"; do
+                case "$arg" in
+                  --host|--host=*|--default)
+                    printf 'generations takes no host selector: %s\n' "$arg" >&2
+                    exit 2 ;;
+                esac
+              done
+              exec home-manager generations "$@"
+            '';
             default = switch;
           };
         };

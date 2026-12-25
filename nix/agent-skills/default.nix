@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  pkgs,
   inputs,
   ...
 }:
@@ -78,6 +79,101 @@ let
     || builtins.any (extra: extra.outPath == package.outPath) (target.packages or [ ]);
 
   agentTargetEnabled = target: builtins.any (agentPackageMatches target) config.home.packages;
+
+  cfg = config.programs.agent-skills;
+  agentLib = inputs."agent-skills".lib.agent-skills;
+  activeTargets = agentLib.targetsFor {
+    targets = cfg.targets;
+    system = pkgs.stdenv.hostPlatform.system;
+  };
+
+  # Upstream's sync entry ignores `DRY_RUN` (a dry run would still
+  # `rsync --delete`). Rebuild the same `mkSyncProgram` program upstream
+  # uses, behind HM's `run` (prints instead of executing under `DRY_RUN`).
+  syncTargetsActive =
+    cfg.enable && lib.any (t: t.structure != "link") (builtins.attrValues activeTargets);
+
+  guardedSyncProgram = agentLib.mkSyncProgram {
+    inherit pkgs;
+    bundle = cfg.bundlePath;
+    targets = lib.mapAttrs (_: t: t // { enable = t.enable && t.structure != "link"; }) cfg.targets;
+    system = pkgs.stdenv.hostPlatform.system;
+    excludePatterns = cfg.excludePatterns;
+  };
+
+  # Read-only retirement warning (warn only, never delete). A shared dest
+  # (agents/codex -> ~/.agents/skills) warns only after its last target is
+  # disabled; disabling the whole program leaves `activeDests` empty.
+  # Expansion mirrors upstream expand_global_destination (sync.sh) for the
+  # forms upstream supports ($HOME, ~/..., ${VAR:-$HOME}/...): the raw dest
+  # reaches the shell only as an escapeShellArg-quoted argument, is parsed
+  # as data, and is never eval'd. printenv supplies VAR, exactly as upstream
+  # does, so an empty or unset VAR falls back to $HOME. The marker check
+  # mirrors upstream has_valid_marker (all fields). Marker-only dirs do
+  # not warn.
+  activeDests =
+    if cfg.enable then
+      lib.unique (builtins.map (t: t.dest) (builtins.attrValues activeTargets))
+    else
+      [ ];
+
+  retirementDests = lib.unique (
+    builtins.map (t: t.dest) (
+      builtins.filter (t: t.structure != "link" && !(builtins.elem t.dest activeDests)) (
+        builtins.attrValues cfg.targets
+      )
+    )
+  );
+
+  retirementScript = ''
+    (
+      resolve_dest() {
+        local raw=$1 value defaultPattern='^\$\{([A-Za-z_][A-Za-z0-9_]*):-\$HOME(/[^}$]*)?\}(/[^$]*)?$'
+        if [[ $raw =~ $defaultPattern ]]; then
+          value="$(${pkgs.coreutils}/bin/printenv "''${BASH_REMATCH[1]}" || :)"
+          if [[ -n $value ]]; then
+            path="$value''${BASH_REMATCH[3]}"
+          else
+            path="$HOME''${BASH_REMATCH[2]}''${BASH_REMATCH[3]}"
+          fi
+        elif [[ $raw == '$HOME' || $raw == '$HOME/'* ]]; then
+          path="$HOME''${raw#\$HOME}"
+        elif [[ $raw == '~' || $raw == '~/'* ]]; then
+          path="$HOME''${raw#\~}"
+        else
+          path=$raw
+        fi
+        [[ $path == /* && $path != *'$'* ]]
+      }
+      active=()
+      for raw in ${lib.escapeShellArgs activeDests}; do
+        if resolve_dest "$raw"; then active+=("$path"); fi
+      done
+      for raw in ${lib.escapeShellArgs retirementDests}; do
+        resolve_dest "$raw" || continue
+        marker="$path/.agent-skills-managed.json"
+        [[ -f $marker && ! -L $marker ]] || continue
+        for dest in "''${active[@]}"; do
+          if [[ $dest -ef $path ]]; then continue 2; fi
+        done
+        ${pkgs.jq}/bin/jq -e '
+          type == "object" and
+          ((keys - ["bundle", "managedBy", "mode", "schemaVersion", "structure", "target"]) | length == 0) and
+          .schemaVersion == 1 and
+          .managedBy == "agent-skills-nix" and
+          (.mode == "local" or .mode == "global") and
+          (.bundle | type == "string" and length > 0) and
+          (.target | type == "string" and length > 0) and
+          (.structure == "symlink-tree" or .structure == "copy-tree")
+        ' "$marker" >/dev/null 2>&1 || continue
+        for entry in "$path"/* "$path"/.[!.]* "$path"/..?*; do
+          [[ $entry != "$marker" && ( -e $entry || -L $entry ) ]] || continue
+          printf 'agent-skills: %s is no longer synced. Inspect the remaining files and move them aside if no longer needed.\n' "$path" >&2
+          break
+        done
+      done
+    )
+  '';
 
 in
 {
@@ -258,5 +354,17 @@ in
           );
       }
     ];
+
+    home.activation.agent-skills = lib.mkIf syncTargetsActive (
+      lib.mkForce (
+        lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+          run ${guardedSyncProgram}/bin/skills-install
+        ''
+      )
+    );
+    # This must run even when the whole program is disabled.
+    home.activation.agent-skills-retirement = lib.mkIf (retirementDests != [ ]) (
+      lib.hm.dag.entryAfter [ "writeBoundary" ] retirementScript
+    );
   };
 }

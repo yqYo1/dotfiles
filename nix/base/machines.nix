@@ -2,13 +2,16 @@
 
 let
   expand =
+    file:
     {
       hosts,
       features ? [ ],
       settings ? { },
     }:
-    if !builtins.isList hosts || hosts == [ ] then
-      throw "Each machine configuration needs a non-empty hosts list"
+    if !builtins.isList features then
+      throw "Machine configuration ${toString file} needs features as a list"
+    else if !builtins.isList hosts || hosts == [ ] then
+      throw "Machine configuration ${toString file} needs a non-empty hosts list"
     else
       map (host: lib.nameValuePair host (features ++ [ settings ])) hosts;
   register =
@@ -23,4 +26,4 @@ let
     else
       configs // { ${host} = entry.value; };
 in
-lib.foldl' register { } (lib.concatMap (file: expand (import file)) machines)
+lib.foldl' register { } (lib.concatMap (file: expand file (import file)) machines)
