@@ -79,4 +79,10 @@ M.is_windows = function()
   return vim.uv.os_uname().sysname == "Windows_NT"
 end
 
+M.is_nix_managed_config = function()
+  if vim.uv.os_uname().sysname ~= "Linux" then return false end
+  local init = vim.uv.fs_realpath(vim.fs.joinpath(vim.fn.stdpath("config"), "init.lua"))
+  return init ~= nil and vim.startswith(init, "/nix/store/")
+end
+
 return M

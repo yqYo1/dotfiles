@@ -7,7 +7,8 @@ if vim.env.NVIM_COLORSCHEME == nil then vim.env.NVIM_COLORSCHEME = "catppuccin" 
 lazy.setup({
   spec = {
     { import = "plugin" },
-    { import = "cli" },
+    -- Home Manager provides these tools without writing into the config tree.
+    { import = "cli", enabled = not require("core.utils").is_nix_managed_config() },
     -- { import = "lsp" },
   },
   defaults = { lazy = true },
