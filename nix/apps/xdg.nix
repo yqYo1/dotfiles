@@ -47,7 +47,6 @@ in
       "aicommit2"
       "claude"
       "git"
-      "lazygit"
       "nvim"
       "wezterm"
     ];
