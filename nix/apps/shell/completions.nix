@@ -1,4 +1,9 @@
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   zshCompletionDir = "${config.xdg.dataHome}/zsh/site-functions";
@@ -45,24 +50,34 @@ in
           cmd = inferCmdFromGenerate entry;
           completionFile = inferCompletionFile entry;
           outputPath = "${zshCompletionDir}/${completionFile}";
-          shellCommand = "${entry.generate} > ${lib.escapeShellArg outputPath}";
+          tmpTemplate = "${outputPath}.tmp.XXXXXX";
         in
         ''
           if command -v ${lib.escapeShellArg cmd} >/dev/null 2>&1; then
-            if ! sh -c ${lib.escapeShellArg shellCommand}; then
-              echo "warning: failed to generate zsh completion for ${cmd}" >&2
-              rm -f ${lib.escapeShellArg outputPath}
-            fi
+            (
+              tmpCompletion="$(${pkgs.coreutils}/bin/mktemp -- ${lib.escapeShellArg tmpTemplate})" || {
+                echo "warning: no temporary file for ${cmd} completion" >&2
+                exit 0
+              }
+              trap 'rm -f -- "$tmpCompletion"' EXIT
+              if ${entry.generate} > "$tmpCompletion" && [[ -s $tmpCompletion ]]; then
+                mv -fT -- "$tmpCompletion" ${lib.escapeShellArg outputPath} || echo "warning: failed to install zsh completion for ${cmd}" >&2
+              else
+                echo "warning: failed to generate zsh completion for ${cmd}" >&2
+              fi
+            )
           fi
         ''
       ) generatedZshCompletions;
     in
     ''
-      PATH="${config.home.path}/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
-      export PATH
+      if [[ ! -v DRY_RUN ]]; then
+        PATH="${config.home.path}/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+        export PATH
 
-      run mkdir -p ${lib.escapeShellArg zshCompletionDir}
-      ${generators}
+        run mkdir -p ${lib.escapeShellArg zshCompletionDir}
+        ${generators}
+      fi
     ''
   );
 }

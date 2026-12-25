@@ -1,3 +1,10 @@
 #!/bin/env bash
-DOTDIR=$(cd $(git rev-parse --show-toplevel);pwd)
-$DOTDIR/git-hook/run-setup.sh
+set -euo pipefail
+
+# Linux: inert even if already installed in a shared hooks dir; Windows/MSYS unchanged.
+if [[ "$(uname -s)" == "Linux" ]]; then
+  exit 0
+fi
+
+DOTDIR="$(git rev-parse --show-toplevel)"
+exec "$DOTDIR/git-hook/run-setup.sh" "$@"

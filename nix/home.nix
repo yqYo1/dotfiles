@@ -54,6 +54,7 @@
     nixd
     nixfmt
     nodejs-slim
+    openssh
     osc
     powershell
     powershell-editor-services
