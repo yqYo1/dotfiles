@@ -9,6 +9,8 @@ let
   cfg = config.services.dshWeb;
   helpers = import ./helpers.nix { inherit config lib pkgs; };
 
+  patchSource = config.home.file.".dsh/cordis.patch.yml".source or null;
+
   stop = pkgs.writeShellScript "dsh-web-stop" ''
     set -eu
     ${helpers.tokenBrokerGuard} ${lib.escapeShellArg cfg.tokenFile}
@@ -52,10 +54,8 @@ in
     systemd.user.services.dsh-web = {
       Unit = {
         Description = "DeepSeek Harness Web";
-        # Home Manager switches the patch symlink without changing ExecStart.
-        X-Restart-Triggers = lib.optional (config.programs.dsh.homePatchesFile != null) (
-          toString config.programs.dsh.homePatchesFile
-        );
+        # Toggling telemetry changes the linked patch, not homePatchesFile or ExecStart.
+        X-Restart-Triggers = lib.optional (patchSource != null) (toString patchSource);
         After = [ "network-online.target" ];
         Wants = [
           "network-online.target"
