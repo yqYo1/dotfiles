@@ -2,26 +2,44 @@
 
 ## Before switching
 
-If `~/.dsh` or `~/.dsh/profiles` exists, it must be a directory, not a
-symlink. Edits inside a managed profile survive while its definition is
-unchanged. Before replacing or removing a profile, activation checks it
-against its previous Nix store contents. If local edits would be lost,
-the previous contents cannot be verified, or a `.NAME.previous` backup
-would be overwritten, move the reported path aside and switch again.
+Stop processes writing to profiles before updating them. `~/.dsh` and
+`~/.dsh/profiles` must be directories, not symlinks, if they exist.
 
-[Home Manager](program.nix) manages `~/.dsh/cordis.patch.yml` as a read-only
-file. `nix run .` backs up an existing regular file as `cordis.patch.yml.backup`
-rather than merging it. If that backup would be overwritten, the switch stops.
-Rollback does not restore the backup. This backup does not cover individual
-profiles. Keep persistent overrides in [profiles.nix](profiles.nix).
+Home Manager links the shared patch at `~/.dsh/cordis.patch.yml`. An
+unmanaged file there blocks the switch even with `-b backup`. Move it aside
+and migrate only non-secret settings to `programs.dsh.homePatchesFile` in
+[program.nix](program.nix). The Nix store is world-readable.
+
+The profile patch at `~/.dsh/profiles/<name>/cordis.patch.yml` is writable.
+[dsh-nix](https://github.com/yqYo1/dsh-nix#activation) leaves unchanged
+profiles in place and carries local UI edits and `compatibility.json` grants
+across updates. If Nix also changed the patch, independent rows can merge.
+Conflicting edits, an unknown baseline or a locally changed package tree
+block replacement. Back up the profile outside `~/.dsh/profiles`, compare
+the patch with the artifact named by `.dsh-nix-stamp`, and reconcile before
+retrying. If the artifact is gone, move the profile aside and reapply local
+settings after the switch. Do not delete just the stamp.
+
+[profiles.nix](profiles.nix) enables orphan removal. Only unmodified, formerly
+managed profiles are removed. Profiles with edits or `compatibility.json`
+grants are kept and reported. Profile updates do not replace sessions,
+credentials, workspaces or attachments.
+This configuration does not seed `settings.yaml`.
 
 ## Managed defaults
 
-The home patch takes precedence over profile edits. It disables DeepSeek
-telemetry, session log uploads, plugin inventory uploads and product analytics.
-Model requests still include user and session IDs. A different `DSH_HOME` or
-an explicit `--patch` can bypass these defaults. `--profile headless --dump-config`
-reports skipped Web-only entries because both profiles share the patch.
+`programs.dsh.telemetry.enable` defaults to `false` in dsh-nix. It adds
+overrides to the shared patch to disable the session exporter, session-log
+and plugin-inventory uploads, desktop product telemetry and product analytics.
+Model requests still include user and session IDs. The patch takes precedence
+over profile edits, but a later `--patch`, a different `DSH_HOME` or removing
+the link can bypass it. Headless reports skipped Web-only entries because
+both profiles share the patch.
+
+To allow upstream behavior, set `programs.dsh.telemetry.enable = true;` and
+switch. In a machine file, use `settings.programs.dsh.telemetry.enable = true;`.
+This removes only the module's overrides. Resuming a session after opting in
+can upload history recorded while telemetry was off.
 
 On first use with no workspaces or session history, Web creates
 `deepseek-harness/default-workspace` under Home Manager's `xdg.dataHome`.
@@ -159,8 +177,9 @@ unavailable or invalid launch token, and `504` an upstream timeout.
 
 ## Restart and rollback
 
-Changing the home patch restarts the managed Web service on switch. Restart
-other running DSH processes to pick up the change.
+Changing the effective home patch, including just the telemetry switch,
+restarts the managed Web service on activation. Restart other running DSH
+processes to pick up the change.
 
 **Keep uploads disabled when reverting other changes.** DSH retains local
 history. If you roll back to a generation that allows uploads, resuming a

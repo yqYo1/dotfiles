@@ -188,6 +188,12 @@
                   dshTokenBroker = inputs.dsh-token-broker.packages.${system}.default;
                 };
               };
+              # A telemetry-only change leaves the workspace patch and ExecStart unchanged.
+              optedIn = enabled.extendModules {
+                modules = [ { programs.dsh.telemetry.enable = true; } ];
+              };
+              homePatch = hm: toString hm.config.home.file.".dsh/cordis.patch.yml".source;
+              web = hm: hm.config.systemd.user.services.dsh-web;
               unitCommands =
                 name:
                 let
@@ -222,6 +228,14 @@
                     "dsh-token-broker"
                   ];
             in
+            assert !enabled.config.programs.dsh.telemetry.enable;
+            assert homePatch optedIn == toString enabled.config.programs.dsh.homePatchesFile;
+            assert homePatch enabled != homePatch optedIn;
+            assert (web enabled).Service.ExecStart == (web optedIn).Service.ExecStart;
+            assert lib.all (hm: (web hm).Unit.X-Restart-Triggers == [ (homePatch hm) ]) [
+              enabled
+              optedIn
+            ];
             pkgs.linkFarm "dsh-web-enabled" (
               commands
               ++ [
