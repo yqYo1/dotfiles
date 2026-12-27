@@ -11,10 +11,32 @@ let
 
   patchSource = config.home.file.".dsh/cordis.patch.yml".source or null;
 
+  startLimit = {
+    StartLimitIntervalSec = 300;
+    StartLimitBurst = 10;
+  };
+
   stop = pkgs.writeShellScript "dsh-web-stop" ''
     set -eu
     ${helpers.tokenBrokerGuard} ${lib.escapeShellArg cfg.tokenFile}
     ${pkgs.coreutils}/bin/rm -f -- ${lib.escapeShellArg cfg.tokenFile}
+  '';
+
+  # Create the Web keys file on launch; never source or rewrite an existing file.
+  initKeys = pkgs.writeShellScript "dsh-web-init-keys" ''
+    set -eu
+    ${helpers.tokenBrokerGuard} ${lib.escapeShellArg cfg.tokenFile}
+    file=${lib.escapeShellArg helpers.keysEnvironmentFile}
+    if [[ ! -e "$file" && ! -L "$file" ]]; then
+      umask 077
+      ${pkgs.coreutils}/bin/mkdir -p -- "''${file%/*}"
+      # Never truncate a file created concurrently. Check the result below.
+      (set -C; : > "$file") 2>/dev/null || true
+    fi
+    if [[ ! -f "$file" || ! -r "$file" ]]; then
+      echo 'dsh-web: expected a readable regular file at the Web keys path' >&2
+      exit 1
+    fi
   '';
 
   start = pkgs.writeShellScript "dsh-web-start" ''
@@ -51,23 +73,48 @@ in
     # Add an ordering edge to Home Manager's reload hook without replacing its script.
     home.activation.reloadSystemd = lib.hm.dag.entryAfter [ "dshProfiles" ] (lib.mkDefault "");
 
+    # Also provision the editable file when the user manager is not running.
+    home.activation.ensureDshWebKeysFile =
+      lib.hm.dag.entryBetween [ "reloadSystemd" ] [ "writeBoundary" ]
+        ''
+          run ${initKeys}
+        '';
+
+    # systemd reads EnvironmentFile before even ExecCondition or ExecStartPre.
+    systemd.user.services.dsh-web-env = {
+      Unit = startLimit // {
+        Description = "Prepare the DSH Web environment file";
+      };
+      Service = {
+        Type = "oneshot";
+        ExecStart = "${initKeys}";
+        UMask = "0077";
+        NoNewPrivileges = true;
+      };
+    };
+
     systemd.user.services.dsh-web = {
-      Unit = {
+      Unit = startLimit // {
         Description = "DeepSeek Harness Web";
         # Toggling telemetry changes the linked patch, not homePatchesFile or ExecStart.
         X-Restart-Triggers = lib.optional (patchSource != null) (toString patchSource);
-        After = [ "network-online.target" ];
+        After = [
+          "network-online.target"
+          "dsh-web-env.service"
+        ];
         Wants = [
           "network-online.target"
           "dsh-token-broker.service"
           "dsh-token-watch.service"
         ];
-        StartLimitIntervalSec = 300;
-        StartLimitBurst = 10;
+        Requires = [ "dsh-web-env.service" ];
       };
 
       Service = {
         Type = "simple";
+        # The required oneshot checks the file at startup. Do not block token
+        # cleanup in ExecStopPost if the file is removed while Web is running.
+        EnvironmentFile = "-" + lib.replaceStrings [ "%" ] [ "%%" ] helpers.keysEnvironmentFile;
         ExecStart = "${start}";
         ExecStopPost = "${stop}";
         RuntimeDirectory = "dsh-web";

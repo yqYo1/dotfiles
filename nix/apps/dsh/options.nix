@@ -25,6 +25,9 @@ let
 
   cfg = config.services.dshWeb;
 
+  # Derived, not an option: only the Web service loads this file.
+  keysEnvironmentFile = "${config.xdg.configHome}/llm/keys.env";
+
   # URL parsers treat a numeric final label as IPv4, not as a DNS name.
   validPublicHost =
     host:
@@ -58,6 +61,18 @@ in
       {
         assertion = cfg.tokenFile != cfg.brokerEnvironmentFile;
         message = "services.dshWeb.tokenFile and services.dshWeb.brokerEnvironmentFile must be different files.";
+      }
+      {
+        assertion = literalFile keysEnvironmentFile;
+        message = "DSH Web needs a literal xdg.configHome path without globs or control characters.";
+      }
+      {
+        assertion = cfg.tokenFile != keysEnvironmentFile;
+        message = "services.dshWeb.tokenFile and the Web keys file must be different files.";
+      }
+      {
+        assertion = cfg.brokerEnvironmentFile != keysEnvironmentFile;
+        message = "services.dshWeb.brokerEnvironmentFile and the Web keys file must be different files.";
       }
       {
         assertion = !inPrivateTmp cfg.tokenFile;

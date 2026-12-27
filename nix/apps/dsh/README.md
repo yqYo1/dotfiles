@@ -79,6 +79,23 @@ links. The watcher replaces the token on launch and the Web service deletes
 it on stop. Use a location outside `/tmp` and `/var/tmp` so the watcher
 and broker can see the same file despite their private temporary directories.
 
+### Provider API keys
+
+With DSH Web enabled, Home Manager and the Web startup unit create
+`$XDG_CONFIG_HOME/llm/keys.env` (normally `~/.config/llm/keys.env`) if it is
+missing. A new file is empty with mode `0600`. Existing files and their
+permissions are left alone. Keep this file separate from the launch token
+and `broker.env`.
+
+Use one `NAME=value` assignment per line, with the name referenced by the
+provider's `apiKeyEnv`. Use systemd `EnvironmentFile` syntax, not shell
+commands or `export`. The Web service receives **all** assignments in the
+file. Only include keys you intend to make available to DSH Web. This does
+not configure the CLI, the token watcher or the broker to read the file.
+
+After editing the file, run `systemctl --user restart dsh-web.service`.
+A credential saved in DSH Web under the same name takes precedence.
+
 ### Broker secret
 
 If `~/.config/dsh/broker.env` is missing, the [broker initializer](token-broker.nix)
@@ -193,8 +210,8 @@ the watcher saves the new launch token on startup. If systemd reports
 `start-limit-hit`, reset the failed units before retrying:
 
 ```sh
-systemctl --user reset-failed dsh-web.service dsh-token-watch.service \
-  dsh-token-broker-env.service dsh-token-broker.service
+systemctl --user reset-failed dsh-web.service dsh-web-env.service \
+  dsh-token-watch.service dsh-token-broker-env.service dsh-token-broker.service
 systemctl --user restart dsh-web
 ```
 

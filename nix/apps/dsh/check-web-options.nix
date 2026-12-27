@@ -57,6 +57,8 @@ assert check "ok" {
 };
 assert check "ok" (shared // { enable = false; });
 assert check "different files" shared;
+assert check "different files" { tokenFile = "/home/ci/.config/llm/keys.env"; };
+assert check "different files" { brokerEnvironmentFile = "/home/ci/.config/llm/keys.env"; };
 assert check "ok" { tokenFile = "/tmpfoo/token"; };
 assert check "ok" { tokenFile = "/var/tmpfoo/token"; };
 assert check "ok" { tokenFile = "/home/ci/tmp/token"; };
