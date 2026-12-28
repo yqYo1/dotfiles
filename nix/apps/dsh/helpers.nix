@@ -8,6 +8,8 @@
 let
   cfg = config.services.dshWeb;
 
+  keysEnvironmentFile = "${config.xdg.configHome}/llm/keys.env";
+
   publicScheme = if cfg.publicHttps then "https" else "http";
   publicUrl = "${publicScheme}://${cfg.publicHost}/";
   trustedHosts = [ cfg.publicHost ] ++ cfg.extraTrustedHosts;
@@ -28,7 +30,7 @@ let
     set -eu
     resolve() {
       ${pkgs.coreutils}/bin/realpath -m -- "$1" 2>/dev/null || {
-        echo 'dsh-web: cannot resolve tokenFile or brokerEnvironmentFile' >&2
+        echo 'dsh-web: cannot resolve the token, broker or Web keys path' >&2
         exit 1
       }
     }
@@ -38,6 +40,16 @@ let
     broker_canon=$(resolve "$broker_file")
     if [[ "$token_canon" == "$broker_canon" || "$token_file" -ef "$broker_file" ]]; then
       echo 'dsh-web: tokenFile and brokerEnvironmentFile must refer to different files' >&2
+      exit 1
+    fi
+    keys_file=${lib.escapeShellArg keysEnvironmentFile}
+    keys_canon=$(resolve "$keys_file")
+    if [[ "$token_canon" == "$keys_canon" || "$token_file" -ef "$keys_file" ]]; then
+      echo 'dsh-web: tokenFile and the Web keys file must refer to different files' >&2
+      exit 1
+    fi
+    if [[ "$broker_canon" == "$keys_canon" || "$broker_file" -ef "$keys_file" ]]; then
+      echo 'dsh-web: brokerEnvironmentFile and the Web keys file must refer to different files' >&2
       exit 1
     fi
     # A rename replaces a leaf symlink, so check its directory independently.
@@ -53,6 +65,7 @@ let
 in
 {
   inherit
+    keysEnvironmentFile
     publicUrl
     trustedHosts
     tailscaleAddress
