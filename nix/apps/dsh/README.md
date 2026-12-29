@@ -216,9 +216,25 @@ unavailable or invalid launch token, and `504` an upstream timeout.
 
 ## Restart and rollback
 
-Changing the effective home patch, including just the telemetry switch,
-restarts the managed Web service on activation. Restart other running DSH
-processes to pick up the change.
+The [Web profile](profiles.nix) enables the experimental **Session auto-resume**
+plugin. Headless does not use it. On startup, Web can start a new model turn
+for each interrupted session the plugin marked while it was enabled. It asks
+first if the previous process stopped before 60 seconds had passed since
+startup or the most recent recovery began. Subagents do not resume on their own.
+
+**To prevent automatic continuation, cancel the turn in Web before stopping the service.**
+A restart can incur new model charges. The continuation asks the model to check
+interrupted tool calls before repeating them; it cannot undo side effects or
+prevent duplicate actions. Work interrupted before the plugin was enabled is
+not recovered retroactively.
+
+[systemd](web.nix) allows 90 seconds after `SIGTERM` before sending `SIGKILL`
+to remaining Web processes. DSH still interrupts generation on `SIGTERM` and
+has its own five-second shutdown timer. Neither timer waits for a reply to finish.
+
+Changing the effective home patch (including the telemetry switch), Web provider
+patch or Web template plugin list restarts the managed Web service on activation.
+Restart other running DSH processes to pick up changes that affect them.
 
 **Keep uploads disabled when reverting other changes.** DSH retains local
 history. If you roll back to a generation that allows uploads, resuming a

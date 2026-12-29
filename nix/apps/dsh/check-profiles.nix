@@ -18,6 +18,9 @@ in
 assert
   !(webTemplate && (config.services.dshWeb.enable or false))
   || lib.elem (toString providersSource) config.systemd.user.services.dsh-web.Unit.X-Restart-Triggers;
+assert
+  !(config.services.dshWeb.enable or false)
+  || config.systemd.user.services.dsh-web.Service.TimeoutStopSec == 90;
 pkgs.runCommand "dsh-profiles" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
   export HOME="$TMPDIR/home"
   export DSH_HOME="$HOME/.dsh"
@@ -81,7 +84,23 @@ pkgs.runCommand "dsh-profiles" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
     ' web.yml
     yq -e '[.[] | select(.id == "workspace-controller")] | length == 0' headless.yml
 
+    yq -e '
+      [.[] | select(.id == "session-auto-resume" or .name == "@deepseek-ai/dsh-session-auto-resume")]
+      | length == 0
+    ' headless.yml
     ${lib.optionalString webTemplate ''
+      echo "Checking web: session-auto-resume"
+      yq -e '
+        [.[] | select(.id == "session-auto-resume" or .name == "@deepseek-ai/dsh-session-auto-resume")]
+        | select(length == 1) | .[0]
+        | select(.id == "session-auto-resume" and .name == "@deepseek-ai/dsh-session-auto-resume")
+        | select((has("disabled") | not) or (.disabled | tag) == "!!null" or
+                 ((.disabled | tag) == "!!bool" and .disabled == false))
+        | ((.config.policy == null or .config.policy == "resume") and
+           (.config.unsettledPolicy == null or .config.unsettledPolicy == "ask") and
+           (.config.settleMs == null or .config.settleMs == 60000))
+      ' web.yml
+
       echo "Checking web: pi-ai providers"
       yq -e '
         [.[] | select(.id == "llm-pi-ai")] | select(length == 1) | .[0].config.providers

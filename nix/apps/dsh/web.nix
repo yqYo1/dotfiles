@@ -12,8 +12,10 @@ let
   patchSource = config.home.file.".dsh/cordis.patch.yml".source or null;
 
   # Content-addressed like the profile build, so a provider edit restarts Web.
-  webPatchesFile = config.programs.dsh.templates.web.userPatchesFile or null;
+  webTemplate = config.programs.dsh.templates.web or { };
+  webPatchesFile = webTemplate.userPatchesFile or null;
   webPatchSource = if webPatchesFile == null then null else builtins.path { path = webPatchesFile; };
+  webPlugins = if webTemplate.enable or false then webTemplate.extraPlugins or [ ] else [ ];
 
   startLimit = {
     StartLimitIntervalSec = 300;
@@ -100,10 +102,11 @@ in
     systemd.user.services.dsh-web = {
       Unit = startLimit // {
         Description = "DeepSeek Harness Web";
-        # Telemetry and provider edits change startup patches without changing ExecStart.
+        # Startup patches and the bundle list can change without changing ExecStart.
         X-Restart-Triggers =
           lib.optional (patchSource != null) (toString patchSource)
-          ++ lib.optional (webPatchSource != null) (toString webPatchSource);
+          ++ lib.optional (webPatchSource != null) (toString webPatchSource)
+          ++ lib.optional (webPlugins != [ ]) (builtins.hashString "sha256" (builtins.toJSON webPlugins));
         After = [
           "network-online.target"
           "dsh-web-env.service"
@@ -133,7 +136,7 @@ in
         ];
         Restart = "on-failure";
         RestartSec = 5;
-        TimeoutStopSec = 30;
+        TimeoutStopSec = 90;
       };
 
       Install.WantedBy = [ "default.target" ];
