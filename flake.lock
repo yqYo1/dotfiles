@@ -103,6 +103,23 @@
         "type": "github"
       }
     },
+    "dsh-ghq": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798570739,
+        "narHash": "sha256-/VFD2Lzbgk7SWdSeGUpciNi4a+L++C1AL4RPAc6+MTE=",
+        "type": "tarball",
+        "url": "https://github.com/yqYo1/dsh-ghq/archive/refs/heads/main.tar.gz"
+      },
+      "original": {
+        "type": "tarball",
+        "url": "https://github.com/yqYo1/dsh-ghq/archive/refs/heads/main.tar.gz"
+      }
+    },
     "dsh-nix": {
       "inputs": {
         "dsh": "dsh",
@@ -425,6 +442,7 @@
         "agent-skills": "agent-skills",
         "aicommit2": "aicommit2",
         "catppuccin": "catppuccin",
+        "dsh-ghq": "dsh-ghq",
         "dsh-nix": "dsh-nix",
         "dsh-token-broker": "dsh-token-broker",
         "flake-parts": "flake-parts_3",

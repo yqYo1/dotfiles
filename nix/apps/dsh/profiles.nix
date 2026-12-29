@@ -1,10 +1,15 @@
-{ ... }:
+{ inputs, pkgs, ... }:
 
 {
   programs.dsh = {
     # services.dshWeb boots the web profile; headless stays for one-shot CLI.
-    templates.web.enable = true;
-    templates.web.userPatchesFile = ./providers.yml;
+    templates.web = {
+      enable = true;
+      userPatchesFile = ./providers.yml;
+      extraPlugins = [
+        inputs.dsh-ghq.packages.${pkgs.stdenv.hostPlatform.system}.default
+      ];
+    };
     templates.headless.enable = true;
 
     # The SDK and ACP surfaces are not used by this configuration.
