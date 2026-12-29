@@ -189,7 +189,10 @@
                     home.homeDirectory = "/home/ci";
                     home.stateVersion = "26.11";
                     programs.dsh.templates =
-                      lib.genAttrs (builtins.attrNames (import ./nix/apps/dsh/profiles.nix { }).programs.dsh.templates)
+                      lib.genAttrs
+                        (builtins.attrNames
+                          (import ./nix/apps/dsh/profiles.nix { inherit inputs pkgs; }).programs.dsh.templates
+                        )
                         (_: {
                           enable = false;
                         });
