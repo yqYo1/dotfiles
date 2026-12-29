@@ -1,0 +1,30 @@
+- id: llm-pi-ai
+  config:
+    providers:
+      opencode-go:
+        displayName: OpenCode Go
+        apiKeyEnv: OPENCODE_API_KEY
+        models:
+          - id: deepseek-v4.1-flash
+            name: DeepSeek V4.1 Flash 1214
+      fireworks-nexus:
+        displayName: Fireworks Nexus
+        apiKeyEnv: FIREWORKS_API_KEY
+        api: openai-completions
+        baseURL: https://api.fireworks.ai/inference/v1
+        compat:
+          supportsStore: false
+          supportsDeveloperRole: false
+          maxTokensField: max_tokens
+        defaultMaxTokens: 384000
+        models:
+          - id: deepseek-v4p1-flash-1214
+            name: DeepSeek V4.1 Flash 1214
+            contextWindow: 1048576
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              high: high
+              max: max
