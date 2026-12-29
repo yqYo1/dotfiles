@@ -96,6 +96,25 @@ not configure the CLI, the token watcher or the broker to read the file.
 After editing the file, run `systemctl --user restart dsh-web.service`.
 A credential saved in DSH Web under the same name takes precedence.
 
+### DeepSeek V4.1 Flash 1214
+
+The [Web profile](providers.yml) adds two choices without changing the default
+model. Set the key for each provider you want to use in `keys.env`, restart
+DSH Web, then select the provider and model in the conversation's model picker.
+
+- **[OpenCode Go](https://opencode.ai/docs/console/go/)** — `OPENCODE_API_KEY`
+  from a Go workspace. Allow **Global** in the workspace's region settings for
+  this model. The [Go catalog](https://opencode.ai/inference/go/openai/v1/models)
+  currently maps `deepseek-v4.1-flash` to 1214. The alias can move even if
+  the display name in DSH stays the same.
+- **[Fireworks Nexus](https://docs.fireworks.ai/nexus/harnesses/deepseek)** —
+  `FIREWORKS_API_KEY` from [Nexus settings](https://nexus.fireworks.ai/settings/api-keys).
+  The [versioned ID](https://docs.fireworks.ai/nexus/open-models)
+  `deepseek-v4p1-flash-1214` pins the model instead of using Nexus Auto.
+
+Keep key values out of `providers.yml`. If you already edited the `llm-pi-ai`
+row in Web, see [Before switching](#before-switching) for how to reconcile it.
+
 ### Broker secret
 
 If `~/.config/dsh/broker.env` is missing, the [broker initializer](token-broker.nix)

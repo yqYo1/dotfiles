@@ -9,10 +9,15 @@ let
   ];
   managed = name: (cfg.templates.${name}.enable or false) || (cfg.profiles.${name}.enable or false);
   patchSource = config.home.file.".dsh/cordis.patch.yml".source;
+  webTemplate = cfg.templates.web.enable or false;
+  providersSource = builtins.path { path = cfg.templates.web.userPatchesFile; };
   preflight = pkgs.writeShellScript "dsh-check-profiles" config.home.activation.dshCheckProfiles.data;
   activate = pkgs.writeShellScript "dsh-activate-profiles" config.home.activation.dshProfiles.data;
 in
 # Exercise DSH's composition, not just the patch: unmatched row IDs are warnings.
+assert
+  !(webTemplate && (config.services.dshWeb.enable or false))
+  || lib.elem (toString providersSource) config.systemd.user.services.dsh-web.Unit.X-Restart-Triggers;
 pkgs.runCommand "dsh-profiles" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
   export HOME="$TMPDIR/home"
   export DSH_HOME="$HOME/.dsh"
@@ -62,6 +67,10 @@ pkgs.runCommand "dsh-profiles" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
       }
       comm -23 <(sort diagnostics) <(sort "$profile.allowed") > unexpected
       if [[ -s unexpected ]]; then cat unexpected >&2; exit 1; fi
+      yq -e '
+        [.[] | select(.id == "agent-default-model")] | select(length == 1) | .[0].config
+        | (.provider == "deepseek-official" and .model == "deepseek-flash")
+      ' "$profile.yml"
     done
     echo "Checking web: workspace-controller"
     dataHome=${lib.escapeShellArg config.xdg.dataHome} yq -e '
@@ -71,6 +80,25 @@ pkgs.runCommand "dsh-profiles" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
       | ((.config.documentsDirectory | tag) == "!!str" and .config.documentsDirectory == strenv(dataHome))
     ' web.yml
     yq -e '[.[] | select(.id == "workspace-controller")] | length == 0' headless.yml
+
+    ${lib.optionalString webTemplate ''
+      echo "Checking web: pi-ai providers"
+      yq -e '
+        [.[] | select(.id == "llm-pi-ai")] | select(length == 1) | .[0].config.providers
+        | .["opencode-go"] as $go | .["fireworks-nexus"] as $nexus
+        | ($go.apiKeyEnv == "OPENCODE_API_KEY"
+          and $go.models[0].id == "deepseek-v4.1-flash"
+          and ($go | has("api") | not) and ($go | has("baseURL") | not)
+          and $nexus.apiKeyEnv == "FIREWORKS_API_KEY"
+          and $nexus.api == "openai-completions"
+          and $nexus.baseURL == "https://api.fireworks.ai/inference/v1"
+          and $nexus.models[0].id == "deepseek-v4p1-flash-1214")
+      ' web.yml
+    ''}
+    yq -e '
+      [.[] | select(.id == "llm-pi-ai")] | select(length == 1) | .[0].config.providers
+      | (.["opencode-go"] == null and .["fireworks-nexus"] == null)
+    ' headless.yml
   }
 
   disabled() {
