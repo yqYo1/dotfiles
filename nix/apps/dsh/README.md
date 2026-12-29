@@ -98,7 +98,7 @@ A credential saved in DSH Web under the same name takes precedence.
 
 ### DeepSeek V4.1 Flash 1214
 
-The [Web profile](providers.yml) adds two choices without changing the default
+The [Web profile](providers.yml) adds two providers without changing the default
 model. Set the key for each provider you want to use in `keys.env`, restart
 DSH Web, then select the provider and model in the conversation's model picker.
 
@@ -111,6 +111,9 @@ DSH Web, then select the provider and model in the conversation's model picker.
   `FIREWORKS_API_KEY` from [Nexus settings](https://nexus.fireworks.ai/settings/api-keys).
   The [versioned ID](https://docs.fireworks.ai/nexus/open-models)
   `deepseek-v4p1-flash-1214` pins the model instead of using Nexus Auto.
+  The opt-in [Ultra-fast](https://docs.fireworks.ai/nexus/ultra-fast) preview
+  adds `deepseek-v4p1-flash-1214-ultrafast` for the same model. It costs
+  more than the standard entry outside a Lucky drop.
 
 Keep key values out of `providers.yml`. If you already edited the `llm-pi-ai`
 row in Web, see [Before switching](#before-switching) for how to reconcile it.

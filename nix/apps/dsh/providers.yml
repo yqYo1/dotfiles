@@ -28,3 +28,13 @@
               low: low
               high: high
               max: max
+          - id: deepseek-v4p1-flash-1214-ultrafast
+            name: DeepSeek V4.1 Flash 1214 Ultra-fast
+            contextWindow: 1048576
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              high: high
+              max: max
