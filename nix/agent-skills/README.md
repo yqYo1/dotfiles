@@ -27,6 +27,11 @@ Detection checks `home.packages`, not `programs.*.enable`. It matches
 `lib.getName` against `names`, or the output path against a derivation in
 `packages` for a custom build.
 
+DSH, OMP and Orca each enable the `agents` target. DSH reads
+`~/.agents/skills` by default, so it needs no second copy in `~/.dsh/skills`.
+The latter stays available for DSH-specific skills and takes precedence over
+shared skills with the same name.
+
 For an agent installed outside Home Manager, add its target name to
 `enableWithoutPackage`. This supplements package detection. Unknown target
 names fail evaluation.

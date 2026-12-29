@@ -20,6 +20,7 @@ let
   agentTargets = {
     agents = {
       names = [
+        "dsh"
         "omp"
         "orca"
       ];
