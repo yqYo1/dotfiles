@@ -87,12 +87,17 @@ pkgs.runCommand "dsh-profiles" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
         [.[] | select(.id == "llm-pi-ai")] | select(length == 1) | .[0].config.providers
         | .["opencode-go"] as $go | .["fireworks-nexus"] as $nexus
         | ($go.apiKeyEnv == "OPENCODE_API_KEY"
+          and ($go.models | length == 1)
           and $go.models[0].id == "deepseek-v4.1-flash"
           and ($go | has("api") | not) and ($go | has("baseURL") | not)
           and $nexus.apiKeyEnv == "FIREWORKS_API_KEY"
           and $nexus.api == "openai-completions"
           and $nexus.baseURL == "https://api.fireworks.ai/inference/v1"
-          and $nexus.models[0].id == "deepseek-v4p1-flash-1214")
+          and ($nexus.models | length == 2)
+          and $nexus.models[0].id == "deepseek-v4p1-flash-1214"
+          and $nexus.models[0].name == "DeepSeek V4.1 Flash 1214"
+          and $nexus.models[1].id == "deepseek-v4p1-flash-1214-ultrafast"
+          and $nexus.models[1].name == "DeepSeek V4.1 Flash 1214 Ultra-fast")
       ' web.yml
     ''}
     yq -e '
