@@ -80,6 +80,21 @@
             (final: prev: {
               aicommit2 = aicommit2.packages.${system}.default;
             })
+            # Remove once nixos-unstable includes nixpkgs f63203ccc11d and ceb426c0810a.
+            (final: prev: {
+              vue-language-server =
+                if (lib.functionArgs prev.vue-language-server.override) ? pnpm_11_27_0 then
+                  (prev.vue-language-server.override { pnpm_11_27_0 = prev.pnpm_11; }).overrideAttrs (old: {
+                    # Newer pnpm needs the workspace packages in place during prune.
+                    preInstall = lib.pipe old.preInstall [
+                      (lib.splitString "\n")
+                      (builtins.filter (line: !lib.hasInfix "packages.dontpruneme" line))
+                      lib.concatLines
+                    ];
+                  })
+                else
+                  prev.vue-language-server;
+            })
           ];
         };
 
