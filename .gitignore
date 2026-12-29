@@ -25,6 +25,7 @@
 /rye/env
 /rye/*/*
 /target/
+/.worktree/**/*
 
 ## Nix
 result
