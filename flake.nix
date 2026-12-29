@@ -18,6 +18,12 @@
     dsh-nix = {
       url = "github:yqYo1/dsh-nix";
     };
+    dsh-ghq = {
+      # The repository uses SHA-256 Git object IDs, which Nix's github:
+      # fetcher does not support; pin its archive tarball instead.
+      url = "https://github.com/yqYo1/dsh-ghq/archive/refs/heads/main.tar.gz";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     dsh-token-broker = {
       url = "path:./cmd/dsh-token-broker";
     };
@@ -183,7 +189,10 @@
                     home.homeDirectory = "/home/ci";
                     home.stateVersion = "26.11";
                     programs.dsh.templates =
-                      lib.genAttrs (builtins.attrNames (import ./nix/apps/dsh/profiles.nix { }).programs.dsh.templates)
+                      lib.genAttrs
+                        (builtins.attrNames
+                          (import ./nix/apps/dsh/profiles.nix { inherit inputs pkgs; }).programs.dsh.templates
+                        )
                         (_: {
                           enable = false;
                         });
