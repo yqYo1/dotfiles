@@ -1,7 +1,7 @@
 ---
 name: git-workflow
 description: "Git workflow: ghq + worktree mode, branch management, and PR conventions."
-version: 1.1.0
+version: 1.2.0
 license: MIT
 metadata:
   tags: [git, ghq, worktree, workflow]
@@ -77,6 +77,16 @@ When working with forks on GitHub (or other remotes):
 - For PRs in **your repositories**, target `your-username/<repo>` (not upstream).
 - Ensure the remote is SSH: `git@github.com:your-username/...`.
 
+### Permission to Merge
+
+**Never merge a pull request (PR) or merge request (MR) unless the user
+explicitly authorizes merging that specific request.** Until then, do not
+enable auto-merge, add it to a merge queue, or delegate the merge.
+
+A request to implement a change, push commits, or open a PR does not authorize
+a merge. Neither passing CI nor reviewer approval grants that permission.
+Permission to merge one PR does not extend to another.
+
 ## Merging Changes to Default Branch
 
 When you need to apply changes to the default branch (e.g., main):
@@ -84,9 +94,9 @@ When you need to apply changes to the default branch (e.g., main):
 1. **Do NOT commit directly to the default branch locally.**
 2. **Create a feature branch in a worktree**, do your work there, and push the branch to the remote.
 3. **Open a Pull Request (or Merge Request)** on the remote (GitHub, GitLab, etc.).
-4. **Merge the PR on the remote** using the web UI or API.
-   - This includes `gh pr merge` which merges the PR via the GitHub CLI.
-5. **Pull the updated default branch locally** to sync your root directory:
+4. **Report the PR link and check status.** If the user's permission to merge this PR is missing or unclear, leave it open and wait.
+5. **Once authorized**, merge the PR on the remote after all required checks and reviews pass.
+6. **Confirm the merge**, then pull the updated default branch to sync your root directory:
 
    ```bash
    cd /path/to/repo/root
