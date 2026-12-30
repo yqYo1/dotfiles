@@ -7,6 +7,10 @@
 
 let
   cfg = config.programs.dsh;
+  prompt = import ./skill-prompt.nix {
+    inherit pkgs;
+    dsh = cfg.package;
+  };
 in
 {
   programs.dsh = {
@@ -22,6 +26,10 @@ in
         }
       ]
     );
+
+    # The skill policy must reach every Web mode and the headless profile.
+    templates.web.extraPlugins = [ prompt.webBundle ];
+    templates.headless.extraPlugins = [ prompt.headlessBundle ];
   };
 
   # Fail closed if the workspace patch is forced to null while DSH is enabled.
