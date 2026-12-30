@@ -45,6 +45,15 @@ On first use with no workspaces or session history, Web creates
 `deepseek-harness/default-workspace` under Home Manager's `xdg.dataHome`.
 Existing workspaces stay in place. Headless keeps its working directory.
 
+## Skill prompt
+
+[skill-prompt.nix](skill-prompt.nix) appends a skill-use policy to every
+shipped Web mode's persona prefix and to the headless system prompt. It
+generates configuration-only bundles from the installed DSH patches, so preset
+changes survive DSH upgrades. [program.nix](program.nix) adds those bundles to
+the Web and headless templates, and [check-profiles.nix](check-profiles.nix)
+verifies that every preset and both system prompts contain the policy.
+
 ## Enable
 
 DSH Web is off in the common configuration. To enable it, set `publicHost`

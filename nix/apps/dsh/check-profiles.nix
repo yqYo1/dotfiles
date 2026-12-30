@@ -3,6 +3,10 @@
 let
   inherit (pkgs) lib;
   cfg = config.programs.dsh;
+  prompt = import ./skill-prompt.nix {
+    inherit pkgs;
+    dsh = cfg.package;
+  };
   profiles = [
     "web"
     "headless"
@@ -22,6 +26,8 @@ assert
   !(config.services.dshWeb.enable or false)
   || config.systemd.user.services.dsh-web.Service.TimeoutStopSec == 90;
 pkgs.runCommand "dsh-profiles" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
+  instruction=${lib.escapeShellArg prompt.instruction}
+  export instruction
   export HOME="$TMPDIR/home"
   export DSH_HOME="$HOME/.dsh"
   patch="$DSH_HOME/cordis.patch.yml"
@@ -123,6 +129,26 @@ pkgs.runCommand "dsh-profiles" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
       [.[] | select(.id == "llm-pi-ai")] | select(length == 1) | .[0].config.providers
       | (.["opencode-go"] == null and .["fireworks-nexus"] == null)
     ' headless.yml
+
+    echo "Checking skill prompt"
+    yq -e '
+      [.[] | select(.name == "@deepseek-ai/dsh-agent-preset")
+        | (.config.plugins | map(select(.name == "@deepseek-ai/dsh-persona")) | length) == 1]
+      | length > 0 and all
+    ' web.yml
+    yq -e '
+      [.[] | select(.name == "@deepseek-ai/dsh-agent-preset")
+        | .config.plugins[] | select(.name == "@deepseek-ai/dsh-persona")
+        | .config.prefix | contains(strenv(instruction))]
+      | length > 0 and all
+    ' web.yml
+    for profile in web headless; do
+      yq -e '
+        [.[] | select(.id == "system-prompt")
+          | .config.personaPrefix | contains(strenv(instruction))]
+        | length == 1 and all
+      ' "$profile.yml"
+    done
   }
 
   disabled() {
