@@ -8,6 +8,7 @@
       userPatchesFile = ./providers.yml;
       extraPlugins = [
         inputs.dsh-ghq.packages.${pkgs.stdenv.hostPlatform.system}.default
+        "@deepseek-ai/dsh-session-auto-resume"
       ];
     };
     templates.headless.enable = true;
