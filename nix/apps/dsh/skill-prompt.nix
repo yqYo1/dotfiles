@@ -1,7 +1,7 @@
 { pkgs, dsh }:
 
 let
-  instruction = "Skill policy: if any available skill applies to the task, you must use it. Load the applicable skill and follow its full instructions unless the user gives an explicit, specific instruction that overrides them.";
+  instruction = "Skill policy: before acting, always check whether any available skill applies to the task. If an applicable skill exists, you must use it. Load the applicable skill and follow its full instructions unless the user gives an explicit, specific instruction that overrides them.";
 
   # Build a configuration-only bundle from the shipped profile patches. Every
   # persona prefix in the selected patches gets the skill policy appended.
