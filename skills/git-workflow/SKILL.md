@@ -323,13 +323,7 @@ git branch -D <branch-name>
 | Before switching to different task | Commit and push first |
 | Before ending session | Final commit and push |
 
-**Anti-pattern to avoid**: Making multiple patches across multiple files and leaving them uncommitted. The user explicitly called this out as a workflow failure.
-
-**Real-world pitfall from 2026-06-05 session**: Even with this skill loaded, the agent accumulated multiple fixes
-(shortcut button keybinding, holdEndSkip browser note, widget_mode type clarification, execution control key relationship)
-across multiple turns without committing. User had to explicitly remind:
-"変更したらある程度の単位毎に必ずコミットとpushを行って下さい" (Commit and push at every reasonable unit of change).
-**Lesson**: Do not wait for "completion" of a logical group — commit after EACH patch, especially during specification review/fix cycles where multiple independent fixes are made in sequence.
+**Anti-pattern to avoid**: Making multiple patches across multiple files and leaving them uncommitted.
 
 ### Locating the Correct Worktree
 
