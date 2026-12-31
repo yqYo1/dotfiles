@@ -3,6 +3,8 @@
 # The pull request is opened with GITHUB_TOKEN, so its pull_request runs start
 # in the action_required state; the job approves them, waits for the required
 # checks, and merges. A run with no lock change closes the stale automation PR.
+# Commits are signed with the SSH_SIGNING_KEY secret to satisfy the
+# required_signatures rule on main.
 name: update-flake-lock
 
 on:
@@ -35,9 +37,25 @@ jobs:
             experimental-features = nix-command flakes
 
       - name: Git identity
+        env:
+          SSH_SIGNING_KEY: ${{ secrets.SSH_SIGNING_KEY }}
         run: |
+          set -euo pipefail
+          if [ -z "$SSH_SIGNING_KEY" ]; then
+            echo "SSH_SIGNING_KEY secret is not set" >&2
+            exit 1
+          fi
+          install -m 700 -d "$HOME/.ssh"
+          key="$HOME/.ssh/flake-lock-signing"
+          printf '%s\n' "$SSH_SIGNING_KEY" > "$key"
+          chmod 600 "$key"
+          ssh-keygen -y -f "$key" > "$key.pub"
+          chmod 644 "$key.pub"
           git config user.name "yaYoi"
           git config user.email "52419113+yqYo1@users.noreply.github.com"
+          git config gpg.format ssh
+          git config user.signingkey "$key.pub"
+          git config commit.gpgsign true
 
       - name: Update flake lock
         id: update
@@ -172,23 +190,14 @@ jobs:
             fi
             merge_state=$(gh pr view "$pr" --json mergeStateStatus --jq .mergeStateStatus)
             if [ "$merge_state" = "BEHIND" ]; then
-              echo "PR #${pr} is behind main; updating the branch"
-              old_head=$head
-              gh pr update-branch "$pr" --rebase
-              # The update happens server-side, and headRefOid can still report
-              # the old SHA right after update-branch returns. Wait for the head
-              # to move so the next wait targets the new commit's runs.
-              for _ in $(seq 1 30); do
-                head=$(gh pr view "$pr" --json headRefOid --jq .headRefOid)
-                if [ "$head" != "$old_head" ]; then
-                  break
-                fi
-                sleep 2
-              done
-              if [ "$head" = "$old_head" ]; then
-                echo "PR #${pr} head did not change after update-branch" >&2
-                exit 1
-              fi
+              echo "PR #${pr} is behind main; rebasing the branch"
+              # Rebase locally so the new commit is signed; the server-side
+              # update-branch commit would be unsigned and blocked by
+              # required_signatures.
+              git fetch origin main "$branch"
+              git rebase origin/main
+              git push --force-with-lease origin "HEAD:refs/heads/${branch}"
+              head=$(git rev-parse HEAD)
               continue
             fi
             echo "merge failed in state ${merge_state}; retrying"
