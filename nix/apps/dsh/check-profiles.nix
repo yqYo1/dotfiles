@@ -3,7 +3,7 @@
 let
   inherit (pkgs) lib;
   cfg = config.programs.dsh;
-  prompt = import ./skill-prompt.nix {
+  bundles = import ./profile-bundles.nix {
     inherit pkgs;
     dsh = cfg.package;
   };
@@ -26,7 +26,7 @@ assert
   !(config.services.dshWeb.enable or false)
   || config.systemd.user.services.dsh-web.Service.TimeoutStopSec == 90;
 pkgs.runCommand "dsh-profiles" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
-  instruction=${lib.escapeShellArg prompt.instruction}
+  instruction=${lib.escapeShellArg bundles.instruction}
   export instruction
   export HOME="$TMPDIR/home"
   export DSH_HOME="$HOME/.dsh"
@@ -159,6 +159,31 @@ pkgs.runCommand "dsh-profiles" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
         [.[] | select(.id == "agent-team")] | select(length == 1) | .[0]
         | select(.name == "@deepseek-ai/dsh-agent-team")
         | select(.config.maxTasks == 256 and .config.defaultEnabled == true)
+      ' web.yml
+      echo "Checking web: subagent"
+      yq -e '
+        [.[] | select(.id == "subagent")] | select(length == 1) | .[0]
+        | select(.name == "@deepseek-ai/dsh-subagent")
+        | select(.config.maxActiveSubagents == 16)
+      ' web.yml
+      yq -e '
+        [.[] | select(.id == "subagent-model-selection-settings")] | select(length == 1) | .[0]
+        | select(.name == "@deepseek-ai/dsh-tool-subagent/model-selection-settings")
+        | select(.config.defaultModel.provider == "opencode-go"
+                 and .config.defaultModel.model == "deepseek-v4.1-flash")
+      ' web.yml
+      yq -e '
+        [.[] | select(.name == "@deepseek-ai/dsh-agent-preset")
+          | .config.plugins[] | select(.name == "@deepseek-ai/dsh-tool-subagent")]
+        | length >= 6
+      ' web.yml
+      yq -e '
+        [.[] | select(.name == "@deepseek-ai/dsh-agent-preset")
+          | .config.plugins[] | select(.name == "@deepseek-ai/dsh-tool-subagent")
+          | select(.config.agentOptions.provider != "opencode-go"
+                or .config.agentOptions.model != "deepseek-v4.1-flash"
+                or .config.agentOptions.reasoningEffort != "max")]
+        | length == 0
       ' web.yml
       yq -e '
         [.[] | select(.id == "forge-gitlab")] | select(length == 1) | .[0]

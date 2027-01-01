@@ -50,14 +50,16 @@ On first use with no workspaces or session history, Web creates
 `deepseek-harness/default-workspace` under Home Manager's `xdg.dataHome`.
 Existing workspaces stay in place. Headless keeps its working directory.
 
-## Skill prompt
+## Generated bundles
 
-[skill-prompt.nix](skill-prompt.nix) appends a skill-use policy to every
-shipped Web mode's persona prefix and to the headless system prompt. It
-generates configuration-only bundles from the installed DSH patches, so preset
-changes survive DSH upgrades. [program.nix](program.nix) adds those bundles to
-the Web and headless templates, and [check-profiles.nix](check-profiles.nix)
-verifies that every preset and both system prompts contain the policy.
+[profile-bundles.nix](profile-bundles.nix) generates configuration-only bundles
+from the installed DSH patches, so preset changes survive DSH upgrades. The Web
+bundle appends the skill-use policy to every shipped preset's persona prefix
+and sets the OpenCode Go DeepSeek V4.1 subagent route (reasoning effort `max`)
+on every shipped delegation tool. The headless bundle appends the policy to the
+system prompt. [program.nix](program.nix) adds those bundles to the Web and
+headless templates, and [check-profiles.nix](check-profiles.nix) verifies the
+policy, the subagent route and both system prompts.
 
 ## Enable
 
@@ -120,11 +122,12 @@ A credential saved in DSH Web under the same name takes precedence.
 
 ### DeepSeek V4.1 Flash 1214
 
-The [Web profile](web-patches.yml) adds two providers and selects the Web
-default model (Fireworks Nexus Ultra-fast, reasoning effort max). The headless
-profile keeps the upstream default model. Set the key for each provider you
-want to use in `keys.env`, restart DSH Web, then select the provider and model
-in the conversation's model picker.
+The [Web profile](web-patches.yml) adds two providers, selects the Web default
+model (Fireworks Nexus Ultra-fast, reasoning effort max), and routes Web
+subagents to OpenCode Go DeepSeek V4.1 Flash with reasoning effort max. The
+headless profile keeps the upstream default model. Set the key for each
+provider you want to use in `keys.env`, restart DSH Web, then select the
+provider and model in the conversation's model picker.
 
 - **[OpenCode Go](https://opencode.ai/docs/console/go/)** — `OPENCODE_API_KEY`
   from a Go workspace. Allow **Global** in the workspace's region settings for
@@ -152,6 +155,10 @@ holds the settings that must survive a fresh apply:
 - the OpenCode Go and Fireworks Nexus providers;
 - the Web default model (`fireworks-nexus` /
   `deepseek-v4p1-flash-1214-ultrafast`, reasoning effort `max`);
+- the default subagent model (`opencode-go` / `deepseek-v4.1-flash`) and a
+  subagent parallelism limit of `16`; the generated Web preset bundle also
+  applies that model with reasoning effort `max` to every shipped delegation
+  tool;
 - OpenCode Go for session titles and the auxiliary model;
 - `agent-team` with `maxTasks: 256` and `defaultEnabled: true`;
 - `forge-gitlab` disabled;
