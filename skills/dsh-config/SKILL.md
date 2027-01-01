@@ -1,37 +1,44 @@
 ---
-name: dsh-home-manager
-description: "Use when changing DeepSeek Harness (DSH) configuration in this Home Manager dotfiles environment, deciding whether to run `nix run` against this dotfiles flake, adding a skill under `skills/` for agent-skills distribution, or wiring a plugin/bundle into the managed profiles: dotfiles ownership, switch requests, and managed profile integrity. For developing or packaging the plugin itself, use `dsh-plugin-development`."
+name: dsh-config
+description: "Use when changing DeepSeek Harness (DSH) settings, providers, models, profiles, or the Web service in this environment, or when asked how to configure DSH: DSH here is installed and configured by Home Manager from the dotfiles repository, so edit dotfiles and ask the user to switch rather than editing local files or installing locally. For developing or packaging a plugin itself, use `dsh-plugin-development`."
 version: 1.0.0
 license: MIT
 metadata:
-  tags: [dsh, home-manager, nix, plugin]
+  tags: [dsh, configuration, home-manager, nix]
 ---
 
-# DSH under Home Manager
+# DSH configuration in this environment
 
-This environment installs DSH and builds its `web` and `headless` profiles with
-Home Manager from the dotfiles repository
-(`~/ghq/github.com/yqYo1/dotfiles`). On hosts that enable the `dsh-web` feature
-(see `nix/machines/`; `hermes-vm` is one), the Web instance is the user service
-`dsh-web.service`, launched from the Home Manager profile with
-`DSH_HOME=%h/.dsh`. The dotfiles repository is the source of truth for
-configuration; `~/.dsh` holds generated profiles and runtime state.
+DeepSeek Harness (DSH) here is installed and configured by Home Manager (Nix)
+from the dotfiles repository (`~/ghq/github.com/yqYo1/dotfiles`), rather than
+as a local npm installation with hand-edited configuration. Home Manager builds
+DSH's `web` and `headless` profiles with dsh-nix (the Nix module that builds
+DSH profiles) and places them under `~/.dsh/profiles/`; `~/.dsh` also holds
+runtime state such as sessions and credentials. On hosts that enable the
+`dsh-web` feature (see `nix/machines/`; `hermes-vm` is one), the Web instance
+runs as the user service `dsh-web.service` from the Home Manager profile, with
+`DSH_HOME=%h/.dsh`.
+
+Because the configuration is declared in dotfiles, changing DSH settings means
+editing dotfiles and having the user apply the change with `nix run .#switch`
+(or `nix run .`), rather than installing DSH or plugins locally or editing
+`~/.dsh` directly. The rest of this skill explains where each setting lives, how
+to verify, and what to watch for when switching.
 
 ## Scope
 
-This skill governs the DSH installation and profiles managed by Home Manager,
-including `dsh-web.service` and the managed `web` and `headless` profiles. It is
-distributed to DSH and other agents through agents-skills (for example, the
-shared `~/.agents/skills` directory), so the rules here do not restrict other
-agents (Codex, Claude Code, OpenCode, etc.) from changing their own
-configuration or installing their own tools locally.
+This skill is shared with DSH and non-DSH agents through agent-skills (for
+example, the shared `~/.agents/skills` directory). The rules that keep DSH
+configuration in dotfiles and forbid local installs or direct `~/.dsh` edits
+apply only to the DSH installation and service managed by Home Manager. They do
+not restrict other agents (Codex, Claude Code, OpenCode, etc.) from changing
+their own configuration or installing their own tools locally.
 
-For the managed DSH, change configuration in dotfiles and ask the user to
-switch; do not edit `~/.dsh` directly or install DSH or plugins locally. If the
-switch (`nix run .#switch` or `nix run .`) is not permitted, that prohibition
-still applies only to DSH running as a Home Manager-managed service; other
-agents' own configurations and an isolated DSH instance launched with its own
-`DSH_HOME` for development are outside it.
+If the user does not permit `nix run .#switch` / `nix run .` (or switch is not
+available), do not work around it for the managed DSH: leave the dotfiles edit
+for the user to apply and ask them to switch. An isolated DSH instance launched
+with its own `DSH_HOME` for development is outside that restriction; see
+`dsh-plugin-development` for plugin work.
 
 ## Where settings live
 
@@ -141,12 +148,13 @@ profiles declare bundles and rows, and how configuration changes are applied.
 
 ## Skills distribution
 
-`~/.agents/skills` is one managed target; agent-skills-nix also syncs per-agent
-targets such as `~/.claude/skills` and `~/.config/opencode/skills` with
-`rsync --delete` on switch. Author skills in dotfiles `skills/<name>/SKILL.md`;
-the local source installs everything discovered there without a list edit. DSH
-reads the shared `~/.agents/skills`; `~/.dsh/skills` is for DSH-only skills and
-takes precedence. Do not add or edit files in managed target directories.
-Activation stops if a non-empty target lacks `.agent-skills-managed.json`, and
-`-b backup` does not cover this sync. `AGENT_SKILLS_FORCE=1` replaces each
-target's contents, so back up first and use it only on explicit user request.
+`~/.agents/skills` is one managed target; agent-skills-nix (the Home Manager
+module that distributes skills) also syncs per-agent targets such as
+`~/.claude/skills` and `~/.config/opencode/skills` with `rsync --delete` on
+switch. Author skills in dotfiles `skills/<name>/SKILL.md`; the local source
+installs everything discovered there without a list edit. DSH reads the shared
+`~/.agents/skills`; `~/.dsh/skills` is for DSH-only skills and takes precedence.
+Do not add or edit files in managed target directories. Activation stops if a
+non-empty target lacks `.agent-skills-managed.json`, and `-b backup` does not
+cover this sync. `AGENT_SKILLS_FORCE=1` replaces each target's contents, so back
+up first and use it only on explicit user request.
