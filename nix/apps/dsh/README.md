@@ -88,6 +88,14 @@ links. The watcher replaces the token on launch and the Web service deletes
 it on stop. Use a location outside `/tmp` and `/var/tmp` so the watcher
 and broker can see the same file despite their private temporary directories.
 
+### Command search path
+
+The Web service puts the Home Manager profile, the current NixOS system
+and the Nix daemon's default profile (`/nix/var/nix/profiles/default/bin`)
+ahead of the usual system directories in `PATH`. New commands follow the
+profile links when you switch Home Manager generations or upgrade Nix.
+The CLI inherits its caller's `PATH`.
+
 ### Provider API keys
 
 With DSH Web enabled, Home Manager and the Web startup unit create
