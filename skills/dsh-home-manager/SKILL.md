@@ -1,6 +1,6 @@
 ---
 name: dsh-home-manager
-description: "Use when changing DeepSeek Harness (DSH) configuration in this Home Manager dotfiles environment, developing/installing/troubleshooting a DSH plugin or bundle here, deciding whether to run `nix run` against this dotfiles flake, or adding a skill under `skills/` for agent-skills distribution; covers dotfiles ownership, switch requests, and managed profile integrity."
+description: "Use when changing DeepSeek Harness (DSH) configuration in this Home Manager dotfiles environment, deciding whether to run `nix run` against this dotfiles flake, adding a skill under `skills/` for agent-skills distribution, or wiring a plugin/bundle into the managed profiles: dotfiles ownership, switch requests, and managed profile integrity. For developing or packaging the plugin itself, use `dsh-plugin-development`."
 version: 1.0.0
 license: MIT
 metadata:
@@ -46,7 +46,7 @@ Use a worktree branch for the edit and follow the `git-workflow` skill.
 | Telemetry opt-out | dsh-nix default; opt in with `programs.dsh.telemetry.enable = true` (in a machine file, `settings.programs.dsh.telemetry.enable = true;`) |
 | Web service: `publicHost` (required, no default), `port`, `extraTrustedHosts`, `tokenFile`/`brokerEnvironmentFile`, `extraArgs` | set per-host values in `settings.services.dshWeb.*` in `nix/machines/<host>.nix`; `options.nix`/`web.nix` define the module. Enable in a machine file with `features = [ ../features/dsh-web.nix ]` and `publicHost` |
 | Agent skills | `skills/<name>/SKILL.md` in dotfiles (auto-discovered and synced on switch) |
-| Plugin package | Its own repository (for example `dsh-ghq`), packaged as a Nix package or flake; wire it in `flake.nix` and `profiles.nix` |
+| Plugin package | Its own repository (for example `dsh-ghq`), packaged as a Nix package or flake (see `dsh-plugin-development`); wire it in `flake.nix` and `profiles.nix` |
 
 Secrets stay outside Nix (the store is world-readable):
 
@@ -135,44 +135,9 @@ attach history recorded while uploads were off when a session is resumed.
 
 ## Plugin development
 
-A DSH plugin is a bundle (a package declaring `dsh.bundle.patch`) or a plugin
-package mounted by a patch row. Official bundle names resolve from the DSH
-installation; out-of-tree plugins must be provided as a Nix package or path to
-dsh-nix. `dsh-ghq` is the local example of a flake-packaged bundle wired into
-the Web template.
-
-- Develop and test in the plugin's own repository/worktree. For example,
-  `dsh-ghq` uses `npm install`, `npm run build`, `npm test`, and
-  `nix flake check`. These do not touch the managed DSH installation.
-- Preview a development build in an isolated state directory, not the live one:
-  set `DSH_HOME` to a workspace-local or temporary directory (for example
-  `DSH_HOME="$PWD/DSH_TEST_HOME"`) and launch a dev profile or `--patch` overlay
-  there. Do not point a development DSH at `~/.dsh` even when
-  `dsh-web.service` is stopped: it shares managed profiles and session state,
-  and edits can block a later switch. An isolated `DSH_HOME` also lacks the
-  managed home patch (including the telemetry opt-out), managed provider
-  settings, and `keys.env`; do not assume the managed defaults apply. The Web
-  service loads `keys.env`; the CLI does not, so pass credentials through the
-  environment for headless or dev runs.
-- To ship a plugin to the managed Web or headless profile, package it in its
-  repository and add the flake input/package to dotfiles. For a bundle, add it
-  to `templates.<name>.extraPlugins`; for a plugin package without
-  `dsh.bundle`, also mount it with a row via `templates.<name>.userPatches` or
-  `userPatchesFile` (`extraPlugins` alone only installs it as a dependency).
-  Check `engines.dsh` against the DSH version pinned by dsh-nix, then ask the
-  user to switch.
-- `dsh-doc` and `dsh-upgrade-plugin` ship with DSH and are available only in
-  DSH sessions, not through agent-skills. Non-DSH agents should read the
-  installed DSH documentation (`docs/user/develop/`, `docs/upgrade-guide/`) or
-  the source checkout instead. In a DSH session, use `dsh-upgrade-plugin` to
-  diagnose a managed profile's plugin failure only; fix the plugin version or
-  `engines.dsh` in its repository and dotfiles, then ask the user to switch. Do
-  not install or re-enable the plugin in the managed profile.
-- Inside plugin code, persist configuration through the DSH config editor and
-  secrets through credentials rather than rewriting `cordis.patch.yml` or
-  `package.json`; for DSH APIs, bundle manifests and UI details use the running
-  installation's documentation (`dsh-doc` in DSH sessions; in a source checkout,
-  `docs/user/develop/`).
+For developing, testing, packaging or troubleshooting a DSH plugin or bundle,
+load the `dsh-plugin-development` skill. This skill owns where the managed
+profiles declare bundles and rows, and how configuration changes are applied.
 
 ## Skills distribution
 
