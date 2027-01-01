@@ -130,8 +130,8 @@ attach history recorded while uploads were off when a session is resumed.
   Manager. Do not use it to launch DSH against the managed `~/.dsh` or install
   plugins into managed profiles; it may use the default `~/.dsh` and execute
   unreviewed code. For development, use the plugin repository's build/tests or
-  an isolated `DSH_HOME` launch as below, and add tools to dotfiles for
-  persistent use.
+  an isolated `DSH_HOME` launch (`dsh-plugin-development`), and add tools to
+  dotfiles for persistent use.
 
 ## Plugin development
 
