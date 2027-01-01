@@ -20,6 +20,11 @@ the patch with the artifact named by `.dsh-nix-stamp`, and reconcile before
 retrying. If the artifact is gone, move the profile aside and reapply local
 settings after the switch. Do not delete just the stamp.
 
+Enabling an optional bundle in the DSH Web Plugins page writes the bundle
+list to `~/.dsh/profiles/<name>/package.json`. That local package tree change
+blocks managed profile replacement. Declare such bundles in
+`templates.<name>.extraPlugins` in [profiles.nix](profiles.nix) instead.
+
 [profiles.nix](profiles.nix) enables orphan removal. Only unmodified, formerly
 managed profiles are removed. Profiles with edits or `compatibility.json`
 grants are kept and reported. Profile updates do not replace sessions,
@@ -115,9 +120,11 @@ A credential saved in DSH Web under the same name takes precedence.
 
 ### DeepSeek V4.1 Flash 1214
 
-The [Web profile](providers.yml) adds two providers without changing the default
-model. Set the key for each provider you want to use in `keys.env`, restart
-DSH Web, then select the provider and model in the conversation's model picker.
+The [Web profile](web-patches.yml) adds two providers and selects the Web
+default model (Fireworks Nexus Ultra-fast, reasoning effort max). The headless
+profile keeps the upstream default model. Set the key for each provider you
+want to use in `keys.env`, restart DSH Web, then select the provider and model
+in the conversation's model picker.
 
 - **[OpenCode Go](https://opencode.ai/docs/console/go/)** — `OPENCODE_API_KEY`
   from a Go workspace. Allow **Global** in the workspace's region settings for
@@ -132,8 +139,29 @@ DSH Web, then select the provider and model in the conversation's model picker.
   adds `deepseek-v4p1-flash-1214-ultrafast` for the same model. It costs
   more than the standard entry outside a Lucky drop.
 
-Keep key values out of `providers.yml`. If you already edited the `llm-pi-ai`
+Keep key values out of `web-patches.yml`. If you already edited the `llm-pi-ai`
 row in Web, see [Before switching](#before-switching) for how to reconcile it.
+
+### Web profile settings
+
+[profiles.nix](profiles.nix) declares the optional
+`@deepseek-ai/dsh-experimental-forge-bundle` bundle in the Web profile.
+[web-patches.yml](web-patches.yml) is the Web profile's `userPatchesFile` and
+holds the settings that must survive a fresh apply:
+
+- the OpenCode Go and Fireworks Nexus providers;
+- the Web default model (`fireworks-nexus` /
+  `deepseek-v4p1-flash-1214-ultrafast`, reasoning effort `max`);
+- OpenCode Go for session titles and the auxiliary model;
+- `agent-team` with `maxTasks: 256` and `defaultEnabled: true`;
+- `forge-gitlab` disabled;
+- `ui-settings-general` (`welcomeNoticeVersion: 2026-09-28.1`),
+  `ui-sidebar-documentpreview` (`newFilePreview: false`) and
+  `session-log-deepseek` (`enabled: false`).
+
+The profile patch remains writable, so local UI edits are still carried across
+updates, but settings that must be reproduced by applying this repository
+belong in `web-patches.yml` or `profiles.nix`.
 
 ### Broker secret
 

@@ -14,14 +14,14 @@ let
   managed = name: (cfg.templates.${name}.enable or false) || (cfg.profiles.${name}.enable or false);
   patchSource = config.home.file.".dsh/cordis.patch.yml".source;
   webTemplate = cfg.templates.web.enable or false;
-  providersSource = builtins.path { path = cfg.templates.web.userPatchesFile; };
+  webPatchesSource = builtins.path { path = cfg.templates.web.userPatchesFile; };
   preflight = pkgs.writeShellScript "dsh-check-profiles" config.home.activation.dshCheckProfiles.data;
   activate = pkgs.writeShellScript "dsh-activate-profiles" config.home.activation.dshProfiles.data;
 in
 # Exercise DSH's composition, not just the patch: unmatched row IDs are warnings.
 assert
   !(webTemplate && (config.services.dshWeb.enable or false))
-  || lib.elem (toString providersSource) config.systemd.user.services.dsh-web.Unit.X-Restart-Triggers;
+  || lib.elem (toString webPatchesSource) config.systemd.user.services.dsh-web.Unit.X-Restart-Triggers;
 assert
   !(config.services.dshWeb.enable or false)
   || config.systemd.user.services.dsh-web.Service.TimeoutStopSec == 90;
@@ -58,6 +58,11 @@ pkgs.runCommand "dsh-profiles" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
     }
   done
 
+  ${lib.optionalString (managed "web") ''
+    yq -e '.dsh.profile.bundles | contains(["@deepseek-ai/dsh-experimental-forge-bundle"])' \
+      "$DSH_HOME/profiles/web/package.json"
+  ''}
+
   # Reapplying the managed profile must not discard an application edit.
   ${lib.optionalString (managed "web") ''
     localPatch="$DSH_HOME/profiles/web/cordis.patch.yml"
@@ -76,10 +81,19 @@ pkgs.runCommand "dsh-profiles" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
       }
       comm -23 <(sort diagnostics) <(sort "$profile.allowed") > unexpected
       if [[ -s unexpected ]]; then cat unexpected >&2; exit 1; fi
-      yq -e '
-        [.[] | select(.id == "agent-default-model")] | select(length == 1) | .[0].config
-        | (.provider == "deepseek-official" and .model == "deepseek-flash")
-      ' "$profile.yml"
+      if [[ $profile == web ]]; then
+        yq -e '
+          [.[] | select(.id == "agent-default-model")] | select(length == 1) | .[0].config
+          | (.provider == "fireworks-nexus"
+             and .model == "deepseek-v4p1-flash-1214-ultrafast"
+             and .reasoningEffort == "max")
+        ' web.yml
+      else
+        yq -e '
+          [.[] | select(.id == "agent-default-model")] | select(length == 1) | .[0].config
+          | (.provider == "deepseek-official" and .model == "deepseek-flash")
+        ' headless.yml
+      fi
     done
     echo "Checking web: workspace-controller"
     dataHome=${lib.escapeShellArg config.xdg.dataHome} yq -e '
@@ -123,6 +137,45 @@ pkgs.runCommand "dsh-profiles" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
           and $nexus.models[0].name == "DeepSeek V4.1 Flash 1214"
           and $nexus.models[1].id == "deepseek-v4p1-flash-1214-ultrafast"
           and $nexus.models[1].name == "DeepSeek V4.1 Flash 1214 Ultra-fast")
+      ' web.yml
+
+      echo "Checking web: profile settings"
+      yq -e '
+        [.[] | select(.id == "ui-settings-general")] | select(length == 1) | .[0]
+        | select(.name == "@deepseek-ai/dsh-client-ui-settings-general")
+        | select(.config.welcomeNoticeVersion == "2026-09-28.1")
+      ' web.yml
+      yq -e '
+        [.[] | select(.id == "ui-sidebar-documentpreview")] | select(length == 1) | .[0]
+        | select(.name == "@deepseek-ai/dsh-client-ui-sidebar-documentpreview")
+        | select(.config.newFilePreview == false)
+      ' web.yml
+      yq -e '
+        [.[] | select(.id == "session-log-deepseek")] | select(length == 1) | .[0]
+        | select(.name == "@deepseek-ai/dsh-session-log-deepseek")
+        | select(.config.enabled == false)
+      ' web.yml
+      yq -e '
+        [.[] | select(.id == "agent-team")] | select(length == 1) | .[0]
+        | select(.name == "@deepseek-ai/dsh-agent-team")
+        | select(.config.maxTasks == 256 and .config.defaultEnabled == true)
+      ' web.yml
+      yq -e '
+        [.[] | select(.id == "forge-gitlab")] | select(length == 1) | .[0]
+        | select((.disabled | tag) == "!!bool" and .disabled == true)
+      ' web.yml
+      yq -e '
+        [.[] | select(.id == "auxiliary-model-session-title")] | select(length == 1) | .[0]
+        | select(.name == "@deepseek-ai/dsh-auxiliary-model/slot")
+        | select(.config.model.provider == "opencode-go"
+                 and .config.model.model == "deepseek-v4.1-flash")
+      ' web.yml
+      yq -e '
+        [.[] | select(.id == "auxiliary-model")] | select(length == 1) | .[0]
+        | select(.name == "@deepseek-ai/dsh-auxiliary-model")
+        | select(.config.model.provider == "opencode-go"
+                 and .config.model.model == "deepseek-v4.1-flash"
+                 and .config.reasoningEffort == "low")
       ' web.yml
     ''}
     yq -e '
