@@ -38,3 +38,41 @@
               low: low
               high: high
               max: max
+- id: ui-settings-general
+  name: "@deepseek-ai/dsh-client-ui-settings-general"
+  config:
+    welcomeNoticeVersion: 2026-09-28.1
+- id: ui-sidebar-documentpreview
+  name: "@deepseek-ai/dsh-client-ui-sidebar-documentpreview"
+  config:
+    newFilePreview: false
+- id: session-log-deepseek
+  name: "@deepseek-ai/dsh-session-log-deepseek"
+  config:
+    enabled: false
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: fireworks-nexus
+    model: deepseek-v4p1-flash-1214-ultrafast
+    reasoningEffort: max
+- id: agent-team
+  name: "@deepseek-ai/dsh-agent-team"
+  config:
+    maxTasks: 256
+    defaultEnabled: true
+- id: forge-gitlab
+  disabled: true
+- id: auxiliary-model-session-title
+  name: "@deepseek-ai/dsh-auxiliary-model/slot"
+  config:
+    model:
+      provider: opencode-go
+      model: deepseek-v4.1-flash
+- id: auxiliary-model
+  name: "@deepseek-ai/dsh-auxiliary-model"
+  config:
+    model:
+      provider: opencode-go
+      model: deepseek-v4.1-flash
+    reasoningEffort: low

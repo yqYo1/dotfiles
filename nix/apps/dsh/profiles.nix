@@ -5,10 +5,13 @@
     # services.dshWeb boots the web profile; headless stays for one-shot CLI.
     templates.web = {
       enable = true;
-      userPatchesFile = ./providers.yml;
+      userPatchesFile = ./web-patches.yml;
       extraPlugins = [
         inputs.dsh-ghq.packages.${pkgs.stdenv.hostPlatform.system}.default
         "@deepseek-ai/dsh-session-auto-resume"
+        # Declare optional bundles here; enabling them in the Web plugin
+        # manager edits package.json and blocks managed profile replacement.
+        "@deepseek-ai/dsh-experimental-forge-bundle"
       ];
     };
     templates.headless.enable = true;
