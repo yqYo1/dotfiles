@@ -7,7 +7,7 @@
 
 let
   cfg = config.programs.dsh;
-  prompt = import ./skill-prompt.nix {
+  bundles = import ./profile-bundles.nix {
     inherit pkgs;
     dsh = cfg.package;
   };
@@ -27,9 +27,10 @@ in
       ]
     );
 
-    # The skill policy must reach every Web mode and the headless profile.
-    templates.web.extraPlugins = [ prompt.webBundle ];
-    templates.headless.extraPlugins = [ prompt.headlessBundle ];
+    # The skill policy must reach every Web mode and the headless profile; the
+    # Web bundle also sets the shipped delegation tools' subagent route.
+    templates.web.extraPlugins = [ bundles.webBundle ];
+    templates.headless.extraPlugins = [ bundles.headlessBundle ];
   };
 
   # Fail closed if the workspace patch is forced to null while DSH is enabled.

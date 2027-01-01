@@ -3,9 +3,19 @@
 let
   instruction = "Skill policy: before acting, always check whether any available skill applies to the task. If an applicable skill exists, you must use it. Load the applicable skill and follow its full instructions unless the user gives an explicit, specific instruction that overrides them.";
 
-  # Build a configuration-only bundle from the shipped profile patches. Every
-  # persona prefix in the selected patches gets the skill policy appended.
-  # Reading the installed DSH keeps preset updates intact across upgrades.
+  # Web delegation tools use this child route by default. Keep it in sync with
+  # the default subagent model in web-patches.yml.
+  subagentRoute = {
+    provider = "opencode-go";
+    model = "deepseek-v4.1-flash";
+    reasoningEffort = "max";
+  };
+
+  # Build configuration-only bundles from the shipped profile patches. The Web
+  # bundle appends the skill policy to every preset persona and applies the
+  # subagent route to every delegation tool; the headless bundle appends the
+  # policy to the system prompt. Reading the installed DSH keeps preset updates
+  # intact across upgrades.
   mkBundle =
     {
       name,
@@ -50,7 +60,13 @@ let
                   | if $personas != 1 then
                       error("preset " + $preset.id + " must have exactly one persona row")
                     else
-                      {"id": .id, "name": .name, "config": (.config | .plugins = (.plugins | map(if .name == "@deepseek-ai/dsh-persona" then .config.prefix += "\n\n" + strenv(instruction) else . end)))}
+                      {"id": .id, "name": .name, "config": (.config | .plugins = (.plugins | map(
+                        if .name == "@deepseek-ai/dsh-persona" then
+                          .config.prefix += "\n\n" + strenv(instruction)
+                        elif .name == "@deepseek-ai/dsh-tool-subagent" then
+                          .config = ((.config // {}) + {"agentOptions": ${builtins.toJSON subagentRoute}})
+                        else . end
+                      )))}
                     end
                 else select(false) end ]
           ' "$file" > "$out/.rows"
@@ -67,16 +83,16 @@ in
   inherit instruction;
 
   webBundle = mkBundle {
-    name = "dsh-skill-prompt-web";
-    packageName = "@local/dsh-skill-prompt-web";
+    name = "dsh-profile-bundles-web";
+    packageName = "@local/dsh-profile-bundles-web";
     files = ''
       "${dsh}/packages/bundle/web-app/cordis.patch.yml" ${dsh}/packages/bundle/web-app/presets/*.patch.yml
     '';
   };
 
   headlessBundle = mkBundle {
-    name = "dsh-skill-prompt-headless";
-    packageName = "@local/dsh-skill-prompt-headless";
+    name = "dsh-profile-bundles-headless";
+    packageName = "@local/dsh-profile-bundles-headless";
     files = ''"${dsh}/packages/bundle/headless/cordis.patch.yml"'';
   };
 }
