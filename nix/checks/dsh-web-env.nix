@@ -15,6 +15,7 @@ let
   initCommand = lib.head init.Service.ExecStart;
   activation = extended.config.home.activation.ensureDshWebKeysFile;
   file = "${extended.config.xdg.configHome}/llm/keys.env";
+  pathEnv = lib.filter (lib.hasPrefix "PATH=") web.Service.Environment;
 in
 assert init.Service.Type == "oneshot" && !(init.Service.RemainAfterExit or false);
 assert lib.length init.Service.ExecStart == 1;
@@ -28,6 +29,10 @@ assert !(init.Service ? EnvironmentFile);
 assert builtins.elem "writeBoundary" activation.after;
 assert builtins.elem "reloadSystemd" activation.before;
 assert lib.trim activation.data == "run ${initCommand}";
+assert
+  pathEnv == [
+    "PATH=${extended.config.home.profileDirectory}/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:/usr/local/bin:/usr/bin:/bin"
+  ];
 pkgs.runCommand "dsh-web-env" { } ''
   set -eu
   file=${lib.escapeShellArg file}

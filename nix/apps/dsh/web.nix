@@ -132,7 +132,8 @@ in
         Environment = [
           "DSH_HOME=%h/.dsh"
           "DSH_RUNTIME_DIR=%t/dsh-web"
-          "PATH=${config.home.profileDirectory}/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin"
+          # Keep the profile links so new commands follow Home Manager and Nix upgrades.
+          "PATH=${config.home.profileDirectory}/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:/usr/local/bin:/usr/bin:/bin"
         ];
         Restart = "on-failure";
         RestartSec = 5;
