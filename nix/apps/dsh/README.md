@@ -311,14 +311,19 @@ service starts. Restart other running DSH processes to pick up changes that
 affect them.
 
 The Web unit uses `Restart = "always"`. A clean DSH exit that systemd did not
-initiate (for example a Web stop action calling `ctx.appExit(0)`) is followed by
-a systemd restart, so the newly loaded unit starts the new generation. An
-explicit `systemctl --user stop dsh-web` still stops the service without
-restarting it.
-Until a Web stop action is installed, restart Web after a switch with
-`systemctl --user restart dsh-web`. A switch that adds `keep-old` for the first
-time also leaves the old process running; restart it once to load the new
-definition and any newly added Web plugin.
+initiate (for example `/stop-dsh` or the Settings **DSH を停止** / **Stop DSH**
+button calling `ctx.appExit(0)`) is followed by a systemd restart, so the newly
+loaded unit starts the new generation. An explicit
+`systemctl --user stop dsh-web` still stops the service without restarting it.
+
+The [Web profile](profiles.nix) includes the `dsh-web-stop` plugin. Use
+`/stop-dsh` in the composer, or **DSH を停止** / **Stop DSH** in
+Settings → General (with a confirmation dialog), to stop DSH and let systemd
+restart it with the newly loaded unit. The plugin does not restart the service
+itself. A switch that adds `keep-old` and the stop plugin for the first time
+leaves the old process running; restart it once (for example with
+`systemctl --user restart dsh-web` from outside DSH) to load the new definition
+and plugin. After that, use `/stop-dsh` or the Settings button.
 
 **Keep uploads disabled when reverting other changes.** DSH retains local
 history. If you roll back to a generation that allows uploads, resuming a

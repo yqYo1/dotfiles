@@ -22,6 +22,10 @@
       url = "github:yqYo1/dsh-ghq";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    dsh-web-stop = {
+      url = "github:yqYo1/dsh-web-stop";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     dsh-token-broker = {
       url = "path:./cmd/dsh-token-broker";
     };
