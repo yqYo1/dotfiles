@@ -26,8 +26,9 @@ assert
   !(config.services.dshWeb.enable or false)
   || config.systemd.user.services.dsh-web.Service.TimeoutStopSec == 90;
 pkgs.runCommand "dsh-profiles" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
-  instruction=${lib.escapeShellArg bundles.instruction}
-  export instruction
+  skillPolicy=${lib.escapeShellArg bundles.skillPolicy}
+  subagentPolicy=${lib.escapeShellArg bundles.subagentPolicy}
+  export skillPolicy subagentPolicy
   export HOME="$TMPDIR/home"
   export DSH_HOME="$HOME/.dsh"
   patch="$DSH_HOME/cordis.patch.yml"
@@ -208,7 +209,7 @@ pkgs.runCommand "dsh-profiles" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
       | (.["opencode-go"] == null and .["fireworks-nexus"] == null)
     ' headless.yml
 
-    echo "Checking skill prompt"
+    echo "Checking skill and subagent prompts"
     yq -e '
       [.[] | select(.name == "@deepseek-ai/dsh-agent-preset")
         | (.config.plugins | map(select(.name == "@deepseek-ai/dsh-persona")) | length) == 1]
@@ -217,16 +218,45 @@ pkgs.runCommand "dsh-profiles" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
     yq -e '
       [.[] | select(.name == "@deepseek-ai/dsh-agent-preset")
         | .config.plugins[] | select(.name == "@deepseek-ai/dsh-persona")
-        | .config.prefix | contains(strenv(instruction))]
+        | .config.prefix | contains(strenv(skillPolicy))]
       | length > 0 and all
     ' web.yml
-    for profile in web headless; do
-      yq -e '
-        [.[] | select(.id == "system-prompt")
-          | .config.personaPrefix | contains(strenv(instruction))]
-        | length == 1 and all
-      ' "$profile.yml"
-    done
+    yq -e '
+      [.[] | select(.name == "@deepseek-ai/dsh-agent-preset")
+        | select(.config.plugins | map(select(.name == "@deepseek-ai/dsh-tool-subagent")) | length > 0)
+        | .config.plugins[] | select(.name == "@deepseek-ai/dsh-persona")
+        | .config.prefix | contains(strenv(subagentPolicy))]
+      | length > 0 and all
+    ' web.yml
+    yq -e '
+      [.[] | select(.name == "@deepseek-ai/dsh-agent-preset")
+        | select(.config.plugins | map(select(.name == "@deepseek-ai/dsh-tool-subagent")) | length == 0)
+        | .config.plugins[] | select(.name == "@deepseek-ai/dsh-persona")
+        | select(.config.prefix | contains(strenv(subagentPolicy)))]
+      | length == 0
+    ' web.yml
+    yq -e '
+      [.[] | select(.id == "system-prompt")
+        | .config.personaPrefix | contains(strenv(skillPolicy))]
+      | length == 1 and all
+    ' web.yml
+    yq -e '
+      [.[] | select(.id == "system-prompt")
+        | select(.config.personaPrefix | contains(strenv(subagentPolicy)))]
+      | length == 0
+    ' web.yml
+    yq -e '
+      [.[] | select(.id == "system-prompt")
+        | ((.config.personaPrefix | contains(strenv(skillPolicy))) and
+           (.config.personaPrefix | contains(strenv(subagentPolicy))))]
+      | length == 1 and all
+    ' headless.yml
+    yq -e '
+      [.[] | select(.name == "@deepseek-ai/dsh-tool-subagent")
+        | select((has("disabled") | not) or (.disabled | tag) == "!!null" or
+                 ((.disabled | tag) == "!!bool" and .disabled == false))]
+      | length >= 1
+    ' headless.yml
   }
 
   disabled() {
