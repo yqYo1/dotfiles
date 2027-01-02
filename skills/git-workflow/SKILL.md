@@ -101,12 +101,12 @@ remove the finished worktree and branch (see [cleanup](references/cleanup.md)).
 ## Agent notes
 
 Agent notes are optional local scratch the user keeps per repository.
-The user-level global ignore (`~/.config/git/ignore`, maintained as `git/ignore`
-in dotfiles) normally excludes `.agent-notes/`, but a repository's own
-`.gitignore` can override it. In dotfiles, the root `.gitignore` unignores
-everything (`!/*`, `!/**`), and the root `.agent-notes/.gitignore` containing
-`*` is what hides the notes. Keep that file in place; a worktree does not carry
-it, so `.agent-notes/` created in a worktree can appear as untracked.
+The user-level global ignore (`~/.config/git/ignore`) normally excludes
+`.agent-notes/`, but a repository's own `.gitignore` can override it (for
+example by unignoring paths). When that happens, set a repository-local ignore
+for `.agent-notes/` (for example `.agent-notes/.gitignore` containing `*`) and
+keep it in place; a worktree does not carry an untracked ignore file, so
+`.agent-notes/` created in a worktree can appear as untracked.
 
 Read the repository's `AGENTS.md` for its note destinations and rules. The
 common default is `.agent-notes/problems.md` for transient issues. Record a
