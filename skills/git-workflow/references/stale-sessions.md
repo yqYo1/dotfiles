@@ -6,7 +6,7 @@ and check the PR and branch:
 
 ```bash
 git fetch origin
-gh pr view <N>
+gh pr view <branch>
 git ls-remote origin refs/heads/<branch>
 ```
 
@@ -15,6 +15,7 @@ branch rather than pushing the old branch; pushing to a deleted branch silently
 recreates it and reports `* [new branch]`:
 
 ```bash
+cd <repository-root>
 git fetch origin
 git worktree add -b <new-branch> .worktree/<new-branch-dir> origin/main
 ```

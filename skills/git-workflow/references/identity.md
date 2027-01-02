@@ -1,18 +1,20 @@
 # Identity problems
 
 Commit identity comes from the global Git config (`~/.gitconfig` or
-`~/.config/git/config`). A local `user.name` or `user.email` in a worktree
-overrides it and can author commits under another identity (for example
-a project-specific identity instead of the user's GitHub account).
+`~/.config/git/config`). A local `user.name` or `user.email` in the
+repository's `.git/config` overrides it (worktrees share that config) and can
+author commits under another identity (for example a project-specific identity
+instead of the user's GitHub account).
 
 Commit signing comes from the same global config (`commit.gpgsign = true` in
 this environment). Keep it enabled.
 
-Before committing in a worktree, check the effective identity:
+Before committing in a worktree, check the effective identity and signing:
 
 ```bash
 git config --show-origin --get user.name
 git config --show-origin --get user.email
+git config --show-origin --get commit.gpgsign
 ```
 
 The origin should be the global config file (`~/.gitconfig` or
@@ -21,6 +23,7 @@ The origin should be the global config file (`~/.gitconfig` or
 ```bash
 git config --local --unset user.name 2>/dev/null || true
 git config --local --unset user.email 2>/dev/null || true
+git config --local --unset commit.gpgsign 2>/dev/null || true
 ```
 
 Keep local `.git/config` for repository-specific technical needs (hooks,

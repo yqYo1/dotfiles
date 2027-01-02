@@ -30,8 +30,9 @@ user's request, name the instruction and why.
   permission; passing checks and review approval are not either. One merge does
   not authorize another.
 - Commit identity and signing come from the global Git config (`~/.gitconfig`
-  or `~/.config/git/config`). Keep them there; a local `user.name` or
-  `user.email` overrides them and misattributes commits.
+  or `~/.config/git/config`). Keep them there; a local `user.name`,
+  `user.email`, or `commit.gpgsign` override changes identity or disables
+  signing.
 - Commit and push at natural work boundaries without waiting for a reminder.
   The user treats this as part of the work, not a separate permission.
 
@@ -57,6 +58,11 @@ git fetch origin
 git worktree add -b <branch> .worktree/<branch-dir> origin/main
 ```
 
+Run this from the root checkout so the relative `.worktree/` path resolves at
+the repository root. A delegated subagent creates its own worktree from the
+parent worktree's branch, using an absolute path or the root checkout's
+`.worktree/` directory.
+
 Use the branch name in `<branch>`; the worktree directory is conventionally the
 hyphenated form (branch `refactor/rust-core` → `.worktree/refactor-rust-core/`).
 Replace `origin/main` with the repository's default branch when it differs.
@@ -81,6 +87,10 @@ this rule prevents.
   repository uses a different style, and describe what changed and why.
 - Run the project formatter (for example `nix fmt`) before committing when the
   project has one.
+- Before the first commit in a worktree, check the effective identity and
+  signing with `git config --show-origin --get user.name`, `user.email`, and
+  `commit.gpgsign`; remove any local override (see
+  [identity](references/identity.md)).
 - If a push is rejected as non-fast-forward, pull with rebase and push again.
 - Push the branch with its upstream (`git push -u origin <branch>` on the first
   push).
@@ -94,8 +104,8 @@ For PRs in your own repositories, target `your-username/<repo>` and push over
 SSH (an SSH remote such as `git@github.com:your-username/...`; the global config
 also maps HTTPS GitHub URLs to SSH via `pushInsteadOf`). Open the PR and report
 the link and check status; opening it does not need separate permission.
-Complete the workflow through commit, push, and opening the PR; only the merge
-waits for authorization.
+When the task is to land a change through a PR, complete commit, push, and
+opening it; only the merge waits for authorization.
 
 Merge only after the user authorizes that specific PR and the repository's
 required checks and review requirements are satisfied. If permission is
@@ -103,8 +113,9 @@ missing or unclear, leave the PR open, report its status, ask for that
 authorization, and continue unrelated work; use auto-merge, merge queues, or
 delegated merges only after that authorization. After confirming the merge,
 sync the root checkout with `git pull origin <default-branch>` (for example
-`git pull origin main`) and remove the finished worktree and branch (see
-[cleanup](references/cleanup.md)).
+`git pull origin main`) and remove the finished worktree and branch you created
+(see [cleanup](references/cleanup.md); ask before removing anything you did not
+create).
 
 ## Agent notes
 
@@ -129,8 +140,9 @@ Use `.agent-notes/` for information that should not be committed:
 Keep committed material in the repository: durable conventions, operation
 rules, current public state, and project documentation that all contributors
 and their agents need. `AGENTS.md` is injected automatically, so every extra
-line costs tokens for every agent. Keep it lean by moving personal-style or
-transient instructions to `.agent-notes/` instead of `AGENTS.md`. Follow the
+line costs tokens for every agent. Keep it lean and current by moving
+personal-style or transient instructions to `.agent-notes/` instead of
+`AGENTS.md` and removing instructions that no longer apply. Follow the
 repository's `AGENTS.md` for its note destinations and rules; the common
 default is `.agent-notes/problems.md` for transient issues and known problems.
 Record a transient issue when you find it, keep entries active-only, and remove
