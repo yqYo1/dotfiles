@@ -20,10 +20,10 @@ runs as the user service `dsh-web.service` from the Home Manager profile, with
 `DSH_HOME=%h/.dsh`.
 
 Because the configuration is declared in dotfiles, changing DSH settings means
-editing dotfiles and having the user apply the change with `nix run .#switch`
-(or `nix run .`), rather than installing DSH or plugins locally or editing
-`~/.dsh` directly. The rest of this skill explains where each setting lives, how
-to verify, and what to watch for when switching.
+editing dotfiles and applying the change with `nix run .#switch` (or
+`nix run .`), rather than installing DSH or plugins locally or editing `~/.dsh`
+directly. The rest of this skill explains where each setting lives, how to
+verify, and what to watch for when switching.
 
 ## Scope
 
@@ -36,9 +36,9 @@ their own configuration or installing their own tools locally.
 
 If the user does not permit `nix run .#switch` / `nix run .` (or switch is not
 available), do not work around it for the managed DSH: leave the dotfiles edit
-for the user to apply and ask them to switch. An isolated DSH instance launched
-with its own `DSH_HOME` for development is outside that restriction; see
-`dsh-plugin-development` for plugin work.
+for the user to apply. An isolated DSH instance launched with its own `DSH_HOME`
+for development is outside that restriction; see `dsh-plugin-development` for
+plugin work.
 
 ## Where settings live
 
@@ -90,23 +90,35 @@ same build.
    restarting Web. Do not use `nix run .` or `nix run .#switch` as a build check.
    Stage new files with `git add` first; Git-backed flakes ignore untracked
    files.
-4. Commit, push and open a PR. Ask the user to apply the change with
-   `nix run .#switch` (or `nix run .`). Do not run the switch on your own; run
-   it only when the user explicitly asks. Before switching, ask the user to stop
-   any other running DSH process that writes to profiles and to cancel an active
-   Web turn. Auto-resume can otherwise start a new turn on restart,
-   incurring charges and potentially repeating interrupted tool calls or causing
-   duplicate actions. The switch activates Home Manager, may replace managed
-   profiles and may restart `dsh-web.service`, interrupting the current Web
-   session.
-5. After the switch, Web restarts automatically when the effective home patch,
-   the Web profile patch (`web-patches.yml`) or the Web template plugin list
-   changes. Restart headless and other running DSH processes to pick up changes
-   that affect them.
+4. Commit, push and open a PR. Apply the change with `nix run .#switch` (or
+   `nix run .`). Before switching, stop other running DSH processes that write
+   to profiles (for example headless or CLI sessions). The switch activates
+   Home Manager and may replace managed profiles. `dsh-web` uses
+   `X-SwitchMethod = "keep-old"`, so the switch reloads the unit definition
+   without stopping the running Web process.
+5. After the switch, the running Web process keeps the old unit definition and
+   DSH code until it is stopped. The next step depends on the harness that ran
+   the switch:
+   - When DSH itself ran the switch, do not restart `dsh-web.service` from
+     inside DSH. Tell the user that DSH must be restarted to apply the
+     configuration.
+   - When another harness (not DSH) ran the switch, restart `dsh-web.service`
+     to load the new DSH code and profile.
+   `dsh-web` uses `Restart = "always"`, so a clean exit that systemd did not
+   initiate starts the newly loaded unit; `systemctl --user stop dsh-web` still
+   stops it without restarting. A switch that adds `keep-old` for the first
+   time also leaves the old process running; the old process must be restarted
+   once to load the new definition. Restart headless and other running DSH
+   processes to pick up changes that affect them. Before restarting Web, cancel
+   active Web turns if you want to avoid auto-resume charges or repeated tool
+   calls; the Session auto-resume plugin continues interrupted sessions on the
+   next start.
 
-Restarting `dsh-web.service` directly (for example after editing `keys.env`)
-has the same session-interrupting effect; ask the user unless they explicitly
-request the restart.
+Restarting `dsh-web.service` directly (for example after editing `keys.env` or
+after a switch) interrupts the current Web session. DSH itself should not
+restart the service from inside DSH; tell the user that DSH must be restarted.
+Another harness can restart the service, but should cancel active Web turns
+first if needed to avoid auto-resume charges or repeated tool calls.
 
 On a profile conflict, back up the affected profile outside `~/.dsh/profiles`,
 compare its `cordis.patch.yml` with the artifact named in
@@ -123,8 +135,13 @@ attach history recorded while uploads were off when a session is resumed.
 ## nix run cautions
 
 - `nix run .` is the default app and runs `home-manager switch -b backup`; it
-  activates the configuration and can restart the service hosting this session.
-  Leave it to the user.
+  activates the configuration. `dsh-web` uses `X-SwitchMethod = "keep-old"`, so
+  the switch reloads the unit definition with `daemon-reload` but leaves the
+  running Web process in place. When DSH itself runs the switch, tell the user
+  that DSH must be restarted to apply the configuration; when another harness
+  runs it, restart `dsh-web.service`. `Restart = "always"` then starts the newly
+  loaded definition after a clean exit that systemd did not initiate;
+  `systemctl --user stop dsh-web` still stops it without restarting.
 - `nix run .#build` only builds the generation. It is the safe way to check a
   dotfiles change locally; it writes a gitignored `result` link and does not
   activate. `nix run .#generations` only lists generations and rejects host

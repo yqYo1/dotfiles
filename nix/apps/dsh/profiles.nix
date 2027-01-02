@@ -8,6 +8,7 @@
       userPatchesFile = ./web-patches.yml;
       extraPlugins = [
         inputs.dsh-ghq.packages.${pkgs.stdenv.hostPlatform.system}.default
+        inputs.dsh-web-stop.packages.${pkgs.stdenv.hostPlatform.system}.default
         "@deepseek-ai/dsh-session-auto-resume"
         # Declare optional bundles here; enabling them in the Web plugin
         # manager edits package.json and blocks managed profile replacement.

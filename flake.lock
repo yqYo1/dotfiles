@@ -159,6 +159,26 @@
       },
       "parent": []
     },
+    "dsh-web-stop": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798902639,
+        "narHash": "sha256-9xJH2oJI2NpEcPDuv0X2e8Uo6IcbzHFrVo+KkNTbvY8=",
+        "owner": "yqYo1",
+        "repo": "dsh-web-stop",
+        "rev": "3d3a51f60dd106d5c02a2d56040c50307bfad445",
+        "type": "github"
+      },
+      "original": {
+        "owner": "yqYo1",
+        "repo": "dsh-web-stop",
+        "type": "github"
+      }
+    },
     "flake-parts": {
       "inputs": {
         "nixpkgs-lib": "nixpkgs-lib"
@@ -448,6 +468,7 @@
         "dsh-ghq": "dsh-ghq",
         "dsh-nix": "dsh-nix",
         "dsh-token-broker": "dsh-token-broker",
+        "dsh-web-stop": "dsh-web-stop",
         "flake-parts": "flake-parts_3",
         "home-manager": "home-manager",
         "intel-gpu-ai-skills": "intel-gpu-ai-skills",
