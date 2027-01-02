@@ -1,0 +1,61 @@
+# Identity problems
+
+Commit identity comes from the global Git config (`~/.gitconfig` or
+`~/.config/git/config`). A local `user.name` or `user.email` in a worktree
+overrides it and can author commits under another identity (for example
+"PokeCon Dev" instead of the user's GitHub account).
+
+Before committing in a worktree, check the effective identity:
+
+```bash
+git config --show-origin --get user.name
+git config --show-origin --get user.email
+```
+
+The origin should be the global config file (`~/.gitconfig` or
+`~/.config/git/config`). If a local value exists, remove it:
+
+```bash
+git config --local --unset user.name 2>/dev/null || true
+git config --local --unset user.email 2>/dev/null || true
+```
+
+Leave local `.git/config` alone for identity and preferences. Repository-specific
+technical needs (hooks, worktree-specific paths) are the only reason to set a
+local value.
+
+## Wrong commit author
+
+Find commits with the wrong author:
+
+```bash
+git log --oneline --author="Wrong Name" --format="%h %an <%ae> %s"
+```
+
+For unpushed commits, amend the author:
+
+```bash
+git commit --amend --author="Correct Name <correct@email.com>" --no-edit
+```
+
+Rewriting published history force-pushes and can disrupt collaborators, so do
+it only with the user's explicit approval. With that approval, the
+history-rewrite example is:
+
+```bash
+git filter-branch --env-filter '
+if [ "$GIT_AUTHOR_NAME" = "Wrong Name" ]; then
+    export GIT_AUTHOR_NAME="Correct Name"
+    export GIT_AUTHOR_EMAIL="correct@email.com"
+fi
+if [ "$GIT_COMMITTER_NAME" = "Wrong Name" ]; then
+    export GIT_COMMITTER_NAME="Correct Name"
+    export GIT_COMMITTER_EMAIL="correct@email.com"
+fi
+' --force -- --all
+
+git push --force --all origin
+```
+
+Prefer a targeted rewrite of the affected branch over `--all` when only one
+branch needs repair.
