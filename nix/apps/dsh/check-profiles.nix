@@ -25,6 +25,18 @@ assert
 assert
   !(config.services.dshWeb.enable or false)
   || config.systemd.user.services.dsh-web.Service.TimeoutStopSec == 90;
+assert
+  !(config.services.dshWeb.enable or false)
+  || config.systemd.user.services.dsh-web.Unit.X-SwitchMethod == "keep-old";
+assert
+  !(config.services.dshWeb.enable or false)
+  || config.systemd.user.services.dsh-web.Service.Restart == "always";
+assert
+  !(config.services.dshWeb.enable or false)
+  || lib.all (unit: lib.elem unit config.systemd.user.services.dsh-web.Unit.Wants) [
+    "dsh-token-watch.service"
+    "dsh-token-broker.service"
+  ];
 pkgs.runCommand "dsh-profiles" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
   skillPolicy=${lib.escapeShellArg bundles.skillPolicy}
   subagentPolicy=${lib.escapeShellArg bundles.subagentPolicy}

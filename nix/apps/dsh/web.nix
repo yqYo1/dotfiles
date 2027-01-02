@@ -107,6 +107,9 @@ in
           lib.optional (patchSource != null) (toString patchSource)
           ++ lib.optional (webPatchSource != null) (toString webPatchSource)
           ++ lib.optional (webPlugins != [ ]) (builtins.hashString "sha256" (builtins.toJSON webPlugins));
+        # Reload unit definitions on switch without stopping the running process.
+        # Restart=always then starts the newly loaded definition after a clean exit.
+        X-SwitchMethod = "keep-old";
         After = [
           "network-online.target"
           "dsh-web-env.service"
@@ -135,7 +138,9 @@ in
           # Keep the profile links so new commands follow Home Manager and Nix upgrades.
           "PATH=${config.home.profileDirectory}/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:/usr/local/bin:/usr/bin:/bin"
         ];
-        Restart = "on-failure";
+        # DSH exits 0 on SIGTERM and ctx.appExit(0); keep the service restarting
+        # on any exit. An explicit systemctl stop still stops it.
+        Restart = "always";
         RestartSec = 5;
         TimeoutStopSec = 90;
       };

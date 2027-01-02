@@ -258,6 +258,21 @@
               enabled
               optedIn
             ];
+            assert lib.all (hm: (web hm).Unit.X-SwitchMethod == "keep-old") [
+              enabled
+              optedIn
+            ];
+            assert lib.all (hm: (web hm).Service.Restart == "always") [
+              enabled
+              optedIn
+            ];
+            assert lib.all (
+              hm:
+              lib.all (unit: lib.elem unit (web hm).Unit.Wants) [
+                "dsh-token-watch.service"
+                "dsh-token-broker.service"
+              ]
+            ) [ enabled optedIn ];
             pkgs.linkFarm "dsh-web-enabled" (
               commands
               ++ [
