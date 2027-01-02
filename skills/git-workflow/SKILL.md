@@ -1,6 +1,6 @@
 ---
 name: git-workflow
-description: "Use for Git work in ghq-managed repositories: clone, worktree branches, commit, push, and PR."
+description: "Use for Git workflow in ghq repositories: clone, worktree branches, commit, push, and PR."
 version: 1.3.0
 license: MIT
 metadata:
