@@ -15,35 +15,36 @@ conventions while keeping the outcomes in "Invariants".
 
 ## Invariants
 
-- The ghq root checkout mirrors the remote default branch: pull only. Do not
-  commit, push, or leave tracked changes there; `.agent-notes/` is ignored
-  local scratch (see "Agent notes").
-- All file changes and commits happen on a branch in `.worktree/<branch>/`.
-  Start a new branch in a new worktree rather than switching branches; a
-  worktree stays on its branch.
+- Each repository's root checkout mirrors the remote default branch: pull only.
+  Do not commit, push, or leave tracked changes there; ignored local scratch
+  such as `.agent-notes/` is outside the mirror (see "Agent notes").
+- All versioned file changes and commits happen on a branch in a worktree. New
+  worktrees use `.worktree/<branch-dir>/`; existing checkouts may live
+  elsewhere, so `git worktree list` is authoritative. Start a new branch in a
+  new worktree rather than switching branches; a worktree stays on its branch.
 - Merge only a pull request (PR) or merge request (MR) that the user explicitly
   authorized. A request to implement, push, or open a PR is not merge
   permission; passing checks and review approval are not either. One merge does
   not authorize another.
-- Commit identity comes from the global Git config (`~/.gitconfig` or
-  `~/.config/git/config`). Leave local `.git/config` alone; a local `user.name`
-  or `user.email` overrides it and misattributes commits.
+- Commit identity and signing come from the global Git config (`~/.gitconfig`
+  or `~/.config/git/config`). Leave local `.git/config` alone; a local
+  `user.name` or `user.email` overrides it and misattributes commits.
 - Commit and push at natural work boundaries without waiting for a reminder.
   The user treats this as part of the work, not a separate permission.
 
 ## Starting work
 
-Locate an existing repository before cloning or asking for its path:
+Locate an existing repository before cloning or asking for its path. Search
+`ghq`'s full paths with a filter of your choice:
 
 ```bash
 ghq list --full-path | grep -i <search-term>
 ```
 
-Choose the filter that fits the search; the example is illustrative. Run the
-read-only search immediately, without asking for confirmation, select the
-intended repository if several match, and clone with `ghq get <repo>` (or the
-`ghq` at `~/.nix-profile/bin/ghq`) when nothing matches. If the intended
-repository is still unclear, ask for the missing context.
+Run the read-only search immediately, without asking for confirmation; select
+the intended repository if several match. If nothing matches, clone with
+`ghq get <repo>` (use `~/.nix-profile/bin/ghq` if `ghq` is not on `PATH`). If
+the intended repository is still unclear, ask for the missing context.
 
 Create a worktree from the current remote default branch:
 
@@ -52,13 +53,16 @@ git fetch origin
 git worktree add -b <branch> .worktree/<branch-dir> origin/main
 ```
 
-Use the branch name in `<branch>` and its hyphenated form in `<branch-dir>`:
-branch `refactor/rust-core` lives in `.worktree/refactor-rust-core/`. Replace
-`origin/main` with the repository's default branch when it differs.
-`git worktree list` shows the real paths when the expected path is uncertain.
-Work from the worktree directory. If the root checkout is on a feature branch,
-move that work to a worktree and put the root back on the default branch. A
-delegated subagent branches from the parent worktree.
+Use the branch name in `<branch>`; the worktree directory is conventionally the
+hyphenated form (branch `refactor/rust-core` →
+`.worktree/refactor-rust-core/`).
+Replace `origin/main` with the repository's default branch when it differs.
+Existing worktrees may be under another directory such as
+`.agents/worktrees/`; `git worktree list` shows the actual path before you
+operate. Work from the worktree directory. If the root checkout is on a feature
+branch, move that work to a worktree and put the root back on the default
+branch. A delegated subagent branches from the parent worktree and works in its
+own worktree.
 
 ## Committing and pushing
 
@@ -73,47 +77,51 @@ Leaving a sequence of patches uncommitted is the failure this rule prevents.
 - Run the project formatter (for example `nix fmt`) before committing when the
   project has one.
 - If a push is rejected as non-fast-forward, pull with rebase and push again.
+- Push the branch with its upstream (`git push -u origin <branch>` on the first
+  push).
 - Before pushing from a resumed session, confirm the branch's PR is still open;
   recreating a merged PR's deleted branch is the failure to avoid. See
   [stale sessions](references/stale-sessions.md).
 
 ## Pull requests and merging
 
-For PRs in your own repositories, target `your-username/<repo>` and use the SSH
-remote (`git@github.com:your-username/...`). Push the branch, open the PR, and
-report the link and check status.
+For PRs in your own repositories, target `your-username/<repo>` and push over
+SSH (an SSH remote such as `git@github.com:your-username/...`; the global config
+also maps HTTPS GitHub URLs to SSH via `pushInsteadOf`). Open the PR and report
+the link and check status.
 
 Merge only after the user authorizes that specific PR and the repository's
 required checks and review requirements are satisfied. If permission is
-missing or unclear, leave the PR open and wait; leave auto-merge, merge queues,
-and delegated merges unused until that permission exists. After the merge,
-sync the root checkout with `git pull origin main` (or the default branch) and
+missing or unclear, leave the PR open, report its status, and ask for that
+authorization; leave auto-merge, merge queues, and delegated merges unused
+until it exists. After the merge, sync the root checkout with
+`git pull origin <default-branch>` (for example `git pull origin main`) and
 remove the finished worktree and branch (see [cleanup](references/cleanup.md)).
 
 ## Agent notes
 
-Agent notes are the user's local scratch space across repositories. The
-user-level global ignore (`~/.config/git/ignore`, maintained as `git/ignore` in
-dotfiles) excludes `.agent-notes/` in every repository, so notes stay untracked
-and never enter a commit or PR. Keep `.agent-notes/` out of Git history: leave
-it untracked and unstaged. Because the ignore is global, a repository does not
-need its own `.agent-notes/` entry.
+Agent notes are optional local scratch the user keeps per repository.
+The user-level global ignore (`~/.config/git/ignore`, maintained as `git/ignore`
+in dotfiles) normally excludes `.agent-notes/`, but a repository's own
+`.gitignore` can override it. In dotfiles, the root `.gitignore` unignores
+everything (`!/*`, `!/**`), and the root `.agent-notes/.gitignore` containing
+`*` is what hides the notes. Keep that file in place; a worktree does not carry
+it, so `.agent-notes/` created in a worktree can appear as untracked.
 
-Read the repository's `AGENTS.md` for its note destinations. The common default
-is `.agent-notes/problems.md` for transient issues: record a problem when you
-find it, keep entries active-only, and remove an entry when it is resolved.
-Repositories may also use `constraints.md`, `design-decisions.md`,
-`operations.md`, and `todo.md`; follow the repository's list. Keep durable
-conventions in `AGENTS.md` and transient issues in `.agent-notes/`. If
+Read the repository's `AGENTS.md` for its note destinations and rules. The
+common default is `.agent-notes/problems.md` for transient issues. Record a
+transient issue when you find it and remove the entry once it is resolved. Keep
+durable conventions in `AGENTS.md` and transient issues in `.agent-notes/`. If
 `.agent-notes/` is absent, use tracked documentation, issues, and workflow
-files; its absence does not block work.
+files instead of creating it; its absence does not block work.
 
-The repository's root checkout is the natural home for `.agent-notes/` unless
-its `AGENTS.md` says otherwise: it is shared by every branch and survives
-worktree cleanup. Keep notes there rather than inside a worktree; this scratch
-is the exception to the root's pull-only rule. Leave the root's notes in place
-during cleanup, and avoid `git clean -fdx` in the root, which would delete the
-ignored notes.
+Keep notes in the repository's root checkout unless its `AGENTS.md` says
+otherwise: the root's `.agent-notes/` is shared by every branch and survives
+worktree cleanup, while notes inside a worktree are removed with it. This
+scratch is the exception to the root's pull-only rule, but it never belongs in
+Git history: leave it untracked and unstaged, and check `git status` before
+staging so notes never appear in a commit. During cleanup, leave the root's
+notes in place and avoid `git clean -fdx` in the root, which would delete them.
 
 ## References
 

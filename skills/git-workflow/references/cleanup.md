@@ -6,17 +6,17 @@ Delegated subagents may create temporary branches and worktrees (for example
 `phase4-*`, `phase5-*`, `phase6-*`). They accumulate locally and on the remote.
 
 Prevention: when spawning subagents for parallel work, give them one branch
-naming convention or consolidate their work into fewer branches. Prefer
-sequential work on a single branch unless parallelism is required.
+naming convention or consolidate their work into fewer branches. Sequential
+work on one branch is simpler when parallelism is not needed.
 
-After subagent work completes, audit and remove temporary branches:
+After subagent work completes, audit the branches and worktrees, then remove
+only temporary ones you or a subagent created:
 
 ```bash
-# Local branches excluding main/develop
-git branch | grep -v "main\|develop"
-
-# Remote branches
+# List local and remote branches and worktrees
+git branch --sort=-committerdate
 git branch -r
+git worktree list
 
 # Delete remote temporary branches
 git push origin --delete <temp-branch-1> <temp-branch-2> ...
@@ -29,8 +29,9 @@ git worktree remove --force <worktree-path>
 git branch -D <temp-branch-1> <temp-branch-2> ...
 ```
 
-Use `--force` and `-D` only after confirming that no unmerged work would be lost
-or that the branch is merged or has an open PR.
+Use `--force` and `-D` only for those temporary branches/worktrees, after
+confirming that no unmerged work would be lost or that the branch is merged or
+has an open PR.
 
 Keep:
 
@@ -41,10 +42,13 @@ Keep:
 
 Remove:
 
-- Temporary branches created by subagents (`phase*-*`)
-- Detached HEAD worktrees
-- Branches already merged to the default branch
-- Branches not referenced by an open PR and not actively being worked on
+- Temporary branches created by you or a subagent (`phase*-*`)
+- Detached HEAD worktrees created for temporary work
+- Merged branches you or a subagent created
+- Temporary worktrees created for experiments
+
+Leave alone branches you did not create, even when they have no open PR or look
+unused; ask the user before removing them.
 
 ## Finished worktrees
 
@@ -56,10 +60,15 @@ git worktree remove --force <worktree-path>  # dirty; confirm no work is lost
 git branch -D <branch-name>
 ```
 
-Remove worktrees for merged PRs, abandoned branches, detached HEADs, and
-temporary experiments. Keep the current active worktree, worktrees with open
-PRs, worktrees the user requested, and the user's main working branch.
+Delete only branches you or a subagent created; ask before removing the user's
+branches.
+
+Remove worktrees you or a subagent created for merged PRs, temporary
+experiments, or abandoned temporary work. Keep the current active worktree,
+worktrees with open PRs, worktrees the user requested, and the user's main
+working branch. Ask before removing a worktree you did not create.
 
 Cleanup covers worktrees and branches. Leave the root checkout's `.agent-notes/`
 in place; do not run `git clean -fdx` in the root, because it would delete the
-ignored notes.
+ignored notes. Notes written inside a worktree are removed with the worktree, so
+keep them in the root checkout.

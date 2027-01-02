@@ -1,14 +1,13 @@
 # Worktree paths
 
-Use the branch name for `-b` and its hyphenated form for the worktree
-directory: slashes in branch names become hyphens in directory names.
+Use the branch name for `-b`; the worktree directory is usually the branch name
+with slashes replaced by hyphens. `git worktree list` is authoritative.
 
 - Branch `refactor/rust-core` → `.worktree/refactor-rust-core/`
 - Branch `feature/new-ui` → `.worktree/feature-new-ui/`
 
 Each worktree is bound to exactly one branch. Create a new worktree for new
-branch work; switching branches inside a worktree leaves it in an inconsistent
-state.
+branch work rather than switching branches inside an existing one.
 
 ## Finding the real path
 
@@ -21,9 +20,10 @@ the real paths:
 git worktree list
 ```
 
-For example, with the ghq root at `~/ghq/github.com/your-username/repo`, the
-worktree for `refactor/rust-core` is at
-`~/ghq/github.com/your-username/repo/.worktree/refactor-rust-core/`, not at
+Existing worktrees may live under `.agents/worktrees/` rather than `.worktree/`;
+`git worktree list` is authoritative. For example, with the ghq root at
+`~/ghq/github.com/your-username/repo`, the worktree for `refactor/rust-core` is
+at `~/ghq/github.com/your-username/repo/.worktree/refactor-rust-core/`, not at
 `~/repo/.worktree/refactor-rust-core/`.
 
 ## Locating the active worktree
