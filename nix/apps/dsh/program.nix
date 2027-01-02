@@ -27,8 +27,10 @@ in
       ]
     );
 
-    # The skill policy must reach every Web mode and the headless profile; the
-    # Web bundle also sets the shipped delegation tools' subagent route.
+    # The skill policy must reach every Web mode and both system prompts; the
+    # subagent policy must reach Web presets with delegation tools and the
+    # headless system prompt. The Web bundle also sets the shipped delegation
+    # tools' subagent route.
     templates.web.extraPlugins = [ bundles.webBundle ];
     templates.headless.extraPlugins = [ bundles.headlessBundle ];
   };

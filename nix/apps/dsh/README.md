@@ -55,11 +55,23 @@ Existing workspaces stay in place. Headless keeps its working directory.
 [profile-bundles.nix](profile-bundles.nix) generates configuration-only bundles
 from the installed DSH patches, so preset changes survive DSH upgrades. The Web
 bundle appends the skill-use policy to every shipped preset's persona prefix
-and sets the OpenCode Go DeepSeek V4.1 subagent route (reasoning effort `max`)
-on every shipped delegation tool. The headless bundle appends the policy to the
-system prompt. [program.nix](program.nix) adds those bundles to the Web and
-headless templates, and [check-profiles.nix](check-profiles.nix) verifies the
-policy, the subagent route and both system prompts.
+and the subagent-use policy to every preset that exposes delegation tools (the
+other presets receive only the skill policy), and sets the OpenCode Go
+DeepSeek V4.1 subagent route (reasoning effort `max`) on every shipped
+delegation tool. Its deployment system prompt keeps only the skill policy
+because Web presets override that prefix and Web disables host-level delegation
+tools. The headless bundle appends both policies to its system prompt because
+base keeps host-level delegation tools there.
+
+The subagent policy asks agents to maximize subagent use: delegate work that
+can be split, offloaded, or run in parallel instead of doing it serially in the
+main context, even when the agent could complete the task alone. It complements
+DSH's built-in delegation guidance, which continues to describe the mechanics.
+The policy stays Team-agnostic because headless keeps Team mode off by default;
+Web enables Agent Teams separately, and DSH's built-in Team guidance covers it.
+[program.nix](program.nix) adds the bundles to the Web and headless templates,
+and [check-profiles.nix](check-profiles.nix) verifies both policies, the
+subagent route, the headless delegation tools and both system prompts.
 
 ## Enable
 
