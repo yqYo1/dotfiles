@@ -3,7 +3,7 @@
 Commit identity comes from the global Git config (`~/.gitconfig` or
 `~/.config/git/config`). A local `user.name` or `user.email` in a worktree
 overrides it and can author commits under another identity (for example
-"PokeCon Dev" instead of the user's GitHub account).
+a project-specific identity instead of the user's GitHub account).
 
 Commit signing comes from the same global config (`commit.gpgsign = true` in
 this environment). Do not disable it locally.
