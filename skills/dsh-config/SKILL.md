@@ -1,15 +1,15 @@
 ---
 name: dsh-config
-description: "Use when changing DeepSeek Harness (DSH) settings, providers, models, profiles, or the Web service in this environment, or when asked how to configure DSH: DSH here is installed and configured by Home Manager from the dotfiles repository, so edit dotfiles and ask the user to switch rather than editing local files or installing locally. For developing or packaging a plugin itself, use `dsh-plugin-development`."
-version: 1.0.0
+description: "Use when changing DeepSeek Harness (DSH) settings, providers, models, profiles, or the Web service in a Home Manager-managed setup installed from the dotfiles repository, or when asked how to configure DSH. For DSH plugin development, use `dsh-plugin-development`."
+version: 1.1.0
 license: MIT
 metadata:
   tags: [dsh, configuration, home-manager, nix]
 ---
 
-# DSH configuration in this environment
+# DSH configuration in a Home Manager-managed setup
 
-DeepSeek Harness (DSH) here is installed and configured by Home Manager (Nix)
+DeepSeek Harness (DSH) is installed and configured by Home Manager (Nix)
 from the dotfiles repository (`~/ghq/github.com/yqYo1/dotfiles`), rather than
 as a local npm installation with hand-edited configuration. Home Manager builds
 DSH's `web` and `headless` profiles with dsh-nix (the Nix module that builds
