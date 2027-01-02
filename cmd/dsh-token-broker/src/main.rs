@@ -144,14 +144,18 @@ struct App {
     client: reqwest::Client,
 }
 
-/// Headers DSH's device-identity code reads on the index exchange and
-/// cookie validation: exactly `User-Agent`, `Sec-CH-UA-Mobile` and
-/// `Sec-CH-UA-Platform`. Forward only these three and nothing else from
-/// the browser request.
-const DEVICE_HEADERS: [HeaderName; 3] = [
+/// Headers DSH's device-identity code reads on the index exchange and cookie
+/// validation: `User-Agent` and the client hints parsed by
+/// `dsh-device-hub`'s browser-request reader. Forward only these and nothing
+/// else from the browser request.
+const DEVICE_HEADERS: [HeaderName; 7] = [
     HeaderName::from_static("user-agent"),
+    HeaderName::from_static("sec-ch-ua"),
     HeaderName::from_static("sec-ch-ua-mobile"),
     HeaderName::from_static("sec-ch-ua-platform"),
+    HeaderName::from_static("sec-ch-ua-model"),
+    HeaderName::from_static("sec-ch-ua-platform-version"),
+    HeaderName::from_static("sec-ch-ua-full-version-list"),
 ];
 
 /// Parse `DSH_PUBLIC_HTTPS`. Unset keeps the secure default; the
@@ -328,6 +332,49 @@ fn with_secure(value: HeaderValue, enabled: bool) -> HeaderValue {
     })
 }
 
+/// Relax `SameSite=Strict` to `SameSite=Lax` on a relayed `Set-Cookie`.
+///
+/// DSH mints its browser cookie with `SameSite=Strict` and answers the index
+/// token exchange with a 303 to `./`. A browser that followed a cross-site
+/// top-level link keeps that navigation cross-site across the redirect and
+/// withholds the Strict cookie, so the broker would exchange the token on
+/// every hop. `Lax` is sent on a safe top-level navigation while remaining
+/// absent from cross-site POST, fetch, iframe, and WebSocket requests.
+fn with_lax_samesite(value: HeaderValue) -> HeaderValue {
+    let Ok(text) = value.to_str() else {
+        eprintln!("dsh-token-broker: cannot inspect a Set-Cookie header");
+        return value;
+    };
+    let mut changed = false;
+    let parts = text
+        .split(';')
+        .enumerate()
+        .map(|(index, part)| {
+            if index == 0 {
+                return part.to_string();
+            }
+            let Some((name, attribute)) = part.split_once('=') else {
+                return part.to_string();
+            };
+            if name.trim().eq_ignore_ascii_case("samesite")
+                && attribute.trim().trim_matches('"').eq_ignore_ascii_case("strict")
+            {
+                changed = true;
+                " SameSite=Lax".to_string()
+            } else {
+                part.to_string()
+            }
+        })
+        .collect::<Vec<_>>();
+    if !changed {
+        return value;
+    }
+    HeaderValue::from_str(&parts.join(";")).unwrap_or_else(|_| {
+        eprintln!("dsh-token-broker: cannot rewrite SameSite on a Set-Cookie header");
+        value
+    })
+}
+
 fn secure_cookies(headers: &mut HeaderMap, enabled: bool) {
     if !enabled || !headers.contains_key(header::SET_COOKIE) {
         return;
@@ -387,7 +434,7 @@ fn relay(upstream: Upstream, add_secure: bool) -> Response<Body> {
             continue;
         }
         let value = if name == header::SET_COOKIE {
-            with_secure(value, add_secure)
+            with_secure(with_lax_samesite(value), add_secure)
         } else {
             value
         };
@@ -630,6 +677,45 @@ mod tests {
     }
 
     #[test]
+    fn strict_samesite_is_relaxed_by_attribute() {
+        let value = HeaderValue::from_static("a=1; Path=/; HttpOnly; SameSite=Strict; Secure");
+        assert_eq!(
+            with_lax_samesite(value).to_str().unwrap(),
+            "a=1; Path=/; HttpOnly; SameSite=Lax; Secure"
+        );
+
+        let value = HeaderValue::from_static("a=1; Path=/; samesite=strict");
+        assert_eq!(
+            with_lax_samesite(value).to_str().unwrap(),
+            "a=1; Path=/; SameSite=Lax"
+        );
+
+        let value = HeaderValue::from_static("a=1; Path=/; SameSite=\"Strict\"");
+        assert_eq!(
+            with_lax_samesite(value).to_str().unwrap(),
+            "a=1; Path=/; SameSite=Lax"
+        );
+
+        let value = HeaderValue::from_static("a=SameSite=Strict; Path=/");
+        assert_eq!(
+            with_lax_samesite(value).to_str().unwrap(),
+            "a=SameSite=Strict; Path=/"
+        );
+
+        let value = HeaderValue::from_static("a=1; Path=/; SameSite=None");
+        assert_eq!(
+            with_lax_samesite(value).to_str().unwrap(),
+            "a=1; Path=/; SameSite=None"
+        );
+
+        let value = HeaderValue::from_static("a=1; Path=/");
+        assert_eq!(
+            with_lax_samesite(value).to_str().unwrap(),
+            "a=1; Path=/"
+        );
+    }
+
+    #[test]
     fn secret_comparison_is_exact() {
         let expected = digest(b"abc");
         let mut headers = HeaderMap::new();
@@ -696,6 +782,32 @@ mod tests {
             .to_string()
     }
 
+    fn with_device_headers(
+        builder: axum::http::response::Builder,
+        request: &Request<Body>,
+    ) -> axum::http::response::Builder {
+        builder
+            .header("x-echo-user-agent", header_or_missing(request, "user-agent"))
+            .header("x-echo-ua", header_or_missing(request, "sec-ch-ua"))
+            .header(
+                "x-echo-mobile",
+                header_or_missing(request, "sec-ch-ua-mobile"),
+            )
+            .header(
+                "x-echo-platform",
+                header_or_missing(request, "sec-ch-ua-platform"),
+            )
+            .header("x-echo-model", header_or_missing(request, "sec-ch-ua-model"))
+            .header(
+                "x-echo-platform-version",
+                header_or_missing(request, "sec-ch-ua-platform-version"),
+            )
+            .header(
+                "x-echo-full-version-list",
+                header_or_missing(request, "sec-ch-ua-full-version-list"),
+            )
+    }
+
     async fn upstream(mode: &'static str, exchanges: Arc<AtomicUsize>) -> SocketAddr {
         let app = Router::new()
             .route("/asset", get(|| async { "asset" }))
@@ -749,27 +861,17 @@ mod tests {
                         let has_token = query.split('&').any(|part| part.starts_with("token="));
                         if has_token {
                             exchanges.fetch_add(1, Ordering::SeqCst);
-                            return Response::builder()
-                                .status(StatusCode::SEE_OTHER)
-                                .header(header::LOCATION, "/")
-                                .header(
-                                    header::SET_COOKIE,
-                                    "dsh-auth-x=securevalue; Path=/; HttpOnly",
-                                )
+                            return with_device_headers(
+                                Response::builder()
+                                    .status(StatusCode::SEE_OTHER)
+                                    .header(header::LOCATION, "/")
+                                    .header(
+                                        header::SET_COOKIE,
+                                        "dsh-auth-x=securevalue; Path=/; HttpOnly; SameSite=Strict",
+                                    ),
+                                &request,
+                            )
                                 .header("x-query", query)
-                                .header(
-                                    "x-echo-user-agent",
-                                    header_or_missing(&request, "user-agent"),
-                                )
-                                .header(
-                                    "x-echo-mobile",
-                                    header_or_missing(&request, "sec-ch-ua-mobile"),
-                                )
-                                .header(
-                                    "x-echo-platform",
-                                    header_or_missing(&request, "sec-ch-ua-platform"),
-                                )
-                                .header("x-echo-ua", header_or_missing(&request, "sec-ch-ua"))
                                 .body(Body::from(""))
                                 .unwrap();
                         }
@@ -780,21 +882,10 @@ mod tests {
                                 .unwrap();
                         }
                         if has_cookie && mode != "reject-cookie" {
-                            return Response::builder()
-                                .status(StatusCode::OK)
-                                .header(
-                                    "x-echo-user-agent",
-                                    header_or_missing(&request, "user-agent"),
-                                )
-                                .header(
-                                    "x-echo-mobile",
-                                    header_or_missing(&request, "sec-ch-ua-mobile"),
-                                )
-                                .header(
-                                    "x-echo-platform",
-                                    header_or_missing(&request, "sec-ch-ua-platform"),
-                                )
-                                .header("x-echo-ua", header_or_missing(&request, "sec-ch-ua"))
+                            return with_device_headers(
+                                Response::builder().status(StatusCode::OK),
+                                &request,
+                            )
                                 .body(Body::from("index"))
                                 .unwrap();
                         }
@@ -855,6 +946,24 @@ mod tests {
             .to_str()
             .unwrap();
         assert!(cookie.ends_with("; Secure"), "cookie: {cookie}");
+    }
+
+    #[tokio::test]
+    async fn relaxes_strict_samesite_on_index_exchange() {
+        let (addr, exchanges) = serve_broker("ok", 1024).await;
+
+        let response = request(addr, reqwest::Method::GET, None, "secret").await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        let cookie = response
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(cookie.contains("SameSite=Lax"), "cookie: {cookie}");
+        assert!(!cookie.contains("SameSite=Strict"), "cookie: {cookie}");
+        assert!(cookie.ends_with("; Secure"), "cookie: {cookie}");
+        assert_eq!(exchanges.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]
@@ -1133,7 +1242,16 @@ mod tests {
                 .header(header::USER_AGENT, "BrokerTest/1.0 Mobile")
                 .header("sec-ch-ua-mobile", "?1")
                 .header("sec-ch-ua-platform", "\"Android\"")
-                .header("sec-ch-ua", "\"Not-A.Brand\";v=\"99\"")
+                .header(
+                    "sec-ch-ua",
+                    "\"Not-A.Brand\";v=\"99\", \"Chromium\";v=\"123\"",
+                )
+                .header("sec-ch-ua-model", "\"Pixel 9a\"")
+                .header("sec-ch-ua-platform-version", "\"15.0.0\"")
+                .header(
+                    "sec-ch-ua-full-version-list",
+                    "\"Not-A.Brand\";v=\"99.0.0.0\", \"Chromium\";v=\"123.0.0.0\"",
+                )
                 .send()
                 .await
                 .unwrap();
@@ -1147,7 +1265,22 @@ mod tests {
                 response.headers().get("x-echo-platform").unwrap(),
                 "\"Android\""
             );
-            assert_eq!(response.headers().get("x-echo-ua").unwrap(), "missing");
+            assert_eq!(
+                response.headers().get("x-echo-ua").unwrap(),
+                "\"Not-A.Brand\";v=\"99\", \"Chromium\";v=\"123\""
+            );
+            assert_eq!(
+                response.headers().get("x-echo-model").unwrap(),
+                "\"Pixel 9a\""
+            );
+            assert_eq!(
+                response.headers().get("x-echo-platform-version").unwrap(),
+                "\"15.0.0\""
+            );
+            assert_eq!(
+                response.headers().get("x-echo-full-version-list").unwrap(),
+                "\"Not-A.Brand\";v=\"99.0.0.0\", \"Chromium\";v=\"123.0.0.0\""
+            );
         }
         assert_eq!(exchanges.load(Ordering::SeqCst), 1);
     }

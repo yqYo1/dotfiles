@@ -236,6 +236,12 @@ from `/etc/traefik/dynamic.toml`:
   users = ["<user>:<password-hash>"]
 ```
 
+The broker rewrites `SameSite=Strict` to `SameSite=Lax` on the index exchange
+`Set-Cookie` before relaying it. DSH mints its browser cookie as `Strict`, and
+a cross-site top-level navigation (for example a link from another site) would
+otherwise withhold the cookie on DSH's `303` redirect and loop. `Lax` is still
+not sent on cross-site `POST`, `fetch`, iframe, or WebSocket requests.
+
 Allow only Traefik to reach the broker port. Restrict the DSH host's firewall
 to Traefik's tailnet address and use a matching Headscale grant, for example:
 
@@ -272,7 +278,8 @@ unset secret
 Expect `200` for the manifest and `303` with `Set-Cookie` for `/` without a
 cookie. A missing or incorrect broker secret returns `403`. In a browser,
 open `https://dsh.example.test/` without a token and reload. A valid DSH
-cookie gives a `200` for `/`.
+cookie gives a `200` for `/`. Opening the same URL from a link on another site
+should also reach the page without a redirect loop.
 
 During the [index token exchange](../../../cmd/dsh-token-broker/src/main.rs),
 `502` indicates an unreachable upstream or oversized response, `503` an
