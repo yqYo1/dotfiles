@@ -1,6 +1,6 @@
 ---
 name: dsh-plugin-development
-description: "Use when developing, testing, packaging, or troubleshooting a DeepSeek Harness (DSH) plugin or bundle in a Home Manager-managed setup installed from the dotfiles repository. For managed DSH configuration, use `dsh-config`."
+description: "Use when developing, testing, packaging, or troubleshooting a DeepSeek Harness (DSH) plugin or bundle. For DSH configuration, use `dsh-config`."
 version: 1.1.0
 license: MIT
 metadata:
