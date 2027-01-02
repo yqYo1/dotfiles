@@ -101,8 +101,7 @@ same build.
    the switch:
    - When DSH itself ran the switch, do not restart `dsh-web.service` from
      inside DSH. Tell the user that DSH must be restarted to apply the
-     configuration (use the Web stop action when available, or restart
-     `dsh-web` from outside DSH).
+     configuration.
    - When another harness (not DSH) ran the switch, restart `dsh-web.service`
      to load the new DSH code and profile.
    `dsh-web` uses `Restart = "always"`, so a clean exit that systemd did not
