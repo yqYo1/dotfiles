@@ -69,13 +69,15 @@ the Web template.
   via the Web Plugins page, `dsh plugin --profile <name> add`/`remove`, or
   `plugin_manager`; those change the profile's package tree and block managed
   profile replacement. Edit `nix/apps/dsh/profiles.nix` in dotfiles instead and
-  apply the change with `nix run .#switch` (or `nix run .`; see `dsh-config`
-  for switch and `nix run` behavior).
+  apply the change with `nix run .#switch` (or `nix run .`). If DSH itself ran
+  the switch, tell the user that DSH must be restarted; another harness restarts
+  `dsh-web.service`. See `dsh-config` for switch and restart behavior.
 - Check `engines.dsh` against the DSH version pinned by dsh-nix. For a plugin
   that stops loading after an upgrade, in a DSH session use
   `dsh-upgrade-plugin` to diagnose only; fix the plugin version or `engines.dsh`
-  in its repository and dotfiles, then switch with `nix run .#switch`. Do not
-  install or re-enable the plugin in the managed profile.
+  in its repository and dotfiles, then switch with `nix run .#switch` and
+  restart as described in `dsh-config`. Do not install or re-enable the plugin
+  in the managed profile.
 
 ## DSH documentation and runtime
 

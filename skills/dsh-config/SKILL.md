@@ -97,20 +97,29 @@ same build.
    `X-SwitchMethod = "keep-old"`, so the switch reloads the unit definition
    without stopping the running Web process.
 5. After the switch, the running Web process keeps the old unit definition and
-   DSH code until it is stopped. Restart `dsh-web` (or use the Web stop action
-   when available) to load the new DSH code and profile. `dsh-web` uses
-   `Restart = "always"`, so a clean exit that systemd did not initiate starts
-   the newly loaded unit; `systemctl --user stop dsh-web` still stops it without
-   restarting. A switch that adds `keep-old` for the first time also leaves the
-   old process running; restart it once to load the new definition. Restart
-   headless and other running DSH processes to pick up changes that affect
-   them. Before restarting Web, cancel active Web turns if you want to avoid
-   auto-resume charges or repeated tool calls; the Session auto-resume plugin
-   continues interrupted sessions on the next start.
+   DSH code until it is stopped. The next step depends on the harness that ran
+   the switch:
+   - When DSH itself ran the switch, do not restart `dsh-web.service` from
+     inside DSH. Tell the user that DSH must be restarted to apply the
+     configuration (use the Web stop action when available, or restart
+     `dsh-web` from outside DSH).
+   - When another harness (not DSH) ran the switch, restart `dsh-web.service`
+     to load the new DSH code and profile.
+   `dsh-web` uses `Restart = "always"`, so a clean exit that systemd did not
+   initiate starts the newly loaded unit; `systemctl --user stop dsh-web` still
+   stops it without restarting. A switch that adds `keep-old` for the first
+   time also leaves the old process running; the old process must be restarted
+   once to load the new definition. Restart headless and other running DSH
+   processes to pick up changes that affect them. Before restarting Web, cancel
+   active Web turns if you want to avoid auto-resume charges or repeated tool
+   calls; the Session auto-resume plugin continues interrupted sessions on the
+   next start.
 
 Restarting `dsh-web.service` directly (for example after editing `keys.env` or
-after a switch) interrupts the current Web session; ask the user unless they
-explicitly request the restart.
+after a switch) interrupts the current Web session. DSH itself should not
+restart the service from inside DSH; tell the user that DSH must be restarted.
+Another harness can restart the service, but should cancel active Web turns
+first if needed to avoid auto-resume charges or repeated tool calls.
 
 On a profile conflict, back up the affected profile outside `~/.dsh/profiles`,
 compare its `cordis.patch.yml` with the artifact named in
@@ -129,10 +138,11 @@ attach history recorded while uploads were off when a session is resumed.
 - `nix run .` is the default app and runs `home-manager switch -b backup`; it
   activates the configuration. `dsh-web` uses `X-SwitchMethod = "keep-old"`, so
   the switch reloads the unit definition with `daemon-reload` but leaves the
-  running Web process in place. Restart `dsh-web` (or use the Web stop action
-  when available) to load new DSH code and profile; `Restart = "always"` then
-  starts the newly loaded definition after a clean exit that systemd did not
-  initiate. `systemctl --user stop dsh-web` still stops it without restarting.
+  running Web process in place. When DSH itself runs the switch, tell the user
+  that DSH must be restarted to apply the configuration; when another harness
+  runs it, restart `dsh-web.service`. `Restart = "always"` then starts the newly
+  loaded definition after a clean exit that systemd did not initiate;
+  `systemctl --user stop dsh-web` still stops it without restarting.
 - `nix run .#build` only builds the generation. It is the safe way to check a
   dotfiles change locally; it writes a gitignored `result` link and does not
   activate. `nix run .#generations` only lists generations and rejects host
