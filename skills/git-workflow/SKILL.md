@@ -100,20 +100,38 @@ remove the finished worktree and branch (see [cleanup](references/cleanup.md)).
 
 ## Agent notes
 
-Agent notes are optional local scratch the user keeps per repository.
-The user-level global ignore (`~/.config/git/ignore`) normally excludes
-`.agent-notes/`, but a repository's own `.gitignore` can override it (for
-example by unignoring paths). When that happens, set a repository-local ignore
-for `.agent-notes/` (for example `.agent-notes/.gitignore` containing `*`) and
-keep it in place; a worktree does not carry an untracked ignore file, so
-`.agent-notes/` created in a worktree can appear as untracked.
+Agent notes separate what belongs in the repository from what does not, and
+give the non-committable material one consistent destination. They are local
+scratch kept in `.agent-notes/`, normally excluded by the user-level global
+ignore (`~/.config/git/ignore`). If a repository's own `.gitignore` overrides
+that, set a repository-local ignore for `.agent-notes/` (for example
+`.agent-notes/.gitignore` containing `*`) and keep it in place; a worktree does
+not carry an untracked ignore file, so `.agent-notes/` created there can appear
+untracked.
 
-Read the repository's `AGENTS.md` for its note destinations and rules. The
-common default is `.agent-notes/problems.md` for transient issues. Record a
-transient issue when you find it and remove the entry once it is resolved. Keep
-durable conventions in `AGENTS.md` and transient issues in `.agent-notes/`. If
-`.agent-notes/` is absent, use tracked documentation, issues, and workflow
-files instead of creating it; its absence does not block work.
+Use `.agent-notes/` for information that should not be committed:
+
+- environment-specific facts about this machine or setup;
+- personal development-style instructions that only the user's own agents need,
+  not other contributors' coding agents;
+- future plans, implementation ideas, and problems expected later; a public
+  repository is not the same as open development;
+- transient issues and other short-lived information.
+
+Keep committed material in the repository: durable conventions, operation
+rules, current public state, and project documentation that all contributors
+and their agents need. `AGENTS.md` is injected automatically, so every extra
+line costs tokens for every agent. Keep it lean by moving personal-style or
+transient instructions to `.agent-notes/` instead of `AGENTS.md`. Follow the
+repository's `AGENTS.md` for its note destinations and rules; the common
+default is `.agent-notes/problems.md` for transient issues and known problems.
+Record a transient issue when you find it and remove the entry once it is
+resolved.
+
+If `.agent-notes/` is absent, read tracked documentation, issues, and workflow
+files for project context; its absence does not block work. When you have
+non-committable information to record, create `.agent-notes/` and write it
+there rather than committing it or putting it in `AGENTS.md`.
 
 Keep notes in the repository's root checkout unless its `AGENTS.md` says
 otherwise: the root's `.agent-notes/` is shared by every branch and survives
