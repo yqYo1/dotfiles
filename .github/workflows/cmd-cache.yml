@@ -1,8 +1,10 @@
-# Check every flake under cmd/ on pull requests, and push their packages to the
-# yqyo1 Cachix cache on main.
+# Check changed flakes under cmd/ on pull requests, and push their packages to
+# the yqyo1 Cachix cache on main.
 #
 # Each cmd/ entry owns its build and tests; this workflow only invokes its
-# `nix flake check` and, on main, `nix build` + `cachix push`.
+# `nix flake check` and, on main, `nix build` + `cachix push`. A command is
+# selected when any file under `cmd/<name>/` changed, so unrelated dotfiles
+# changes and edits to other commands do not run its tests.
 name: cmd-cache
 
 on:
@@ -28,21 +30,68 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The diff against the pull request base or push predecessor selects
+          # the cmd/ entries whose checks should run.
+          fetch-depth: 0
 
       - uses: cachix/install-nix-action@v32
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Check every cmd flake
+      - name: Determine changed commands
         run: |
           set -euo pipefail
-          for flake in cmd/*/flake.nix; do
-            [ -e "$flake" ] || continue
-            dir=$(dirname "$flake")
+          : > "$RUNNER_TEMP/cmd-dirs"
+          case "${GITHUB_EVENT_NAME}" in
+            pull_request)
+              base="${{ github.event.pull_request.base.sha }}"
+              range="$base...$GITHUB_SHA"
+              ;;
+            push)
+              base="${{ github.event.before }}"
+              range="$base..$GITHUB_SHA"
+              ;;
+            *)
+              base=""
+              range=""
+              ;;
+          esac
+
+          if [ -n "$base" ] && [ "$base" != "0000000000000000000000000000000000000000" ] \
+            && git cat-file -e "$base^{commit}" 2>/dev/null; then
+            changed=$(git diff --name-only "$range" -- cmd)
+          else
+            # Manual dispatch, or a push without a usable predecessor: check
+            # every command.
+            changed=$(find cmd -mindepth 1 -maxdepth 1 -type d -printf '%p\n' 2>/dev/null || true)
+          fi
+
+          while IFS= read -r path; do
+            [ -n "$path" ] || continue
+            rest=${path#cmd/}
+            dir=${rest%%/*}
+            if [ -n "$dir" ] && [ -f "cmd/$dir/flake.nix" ]; then
+              printf '%s\n' "cmd/$dir" >> "$RUNNER_TEMP/cmd-dirs"
+            fi
+          done <<< "$changed"
+          sort -u -o "$RUNNER_TEMP/cmd-dirs" "$RUNNER_TEMP/cmd-dirs"
+
+          if [ -s "$RUNNER_TEMP/cmd-dirs" ]; then
+            echo "Changed commands:"
+            cat "$RUNNER_TEMP/cmd-dirs"
+          else
+            echo "No command directories changed; skipping cmd checks."
+          fi
+
+      - name: Check changed cmd flakes
+        run: |
+          set -euo pipefail
+          while IFS= read -r dir; do
             echo "::group::$dir"
             nix flake check "./$dir" --accept-flake-config
             echo "::endgroup::"
-          done
+          done < "$RUNNER_TEMP/cmd-dirs"
 
       - name: Detect the Cachix token
         if: github.event_name != 'pull_request'
@@ -64,16 +113,14 @@ jobs:
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
           skipPush: true
 
-      - name: Push every cmd package
+      - name: Push changed cmd packages
         if: github.event_name != 'pull_request' && steps.cachix.outputs.enabled == 'true'
         run: |
           set -euo pipefail
-          for flake in cmd/*/flake.nix; do
-            [ -e "$flake" ] || continue
-            dir=$(dirname "$flake")
+          while IFS= read -r dir; do
             paths=$(nix build --accept-flake-config --no-link --print-out-paths "./$dir#default")
             printf '%s\n' "$paths" | xargs -r cachix push yqyo1
             for path in $paths; do
               nix path-info --store https://yqyo1.cachix.org "$path" >/dev/null
             done
-          done
+          done < "$RUNNER_TEMP/cmd-dirs"

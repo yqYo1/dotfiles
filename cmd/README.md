@@ -30,10 +30,13 @@ and tests the broker. To run just the Rust tests, use `cargo test` from
 
 ## Binary cache
 
-The [cache workflow](../.github/workflows/cmd-cache.yml) checks each command
-and publishes its default package to Cachix when changes under `cmd/` land
-on `main`. Without the `CACHIX_AUTH_TOKEN` repository secret, it skips the
-upload and records that in the job summary.
+The [cache workflow](../.github/workflows/cmd-cache.yml) checks the commands
+whose files changed on pull requests and pushes, and publishes their default
+packages to Cachix when those changes land on `main`. Manual dispatch checks
+and pushes every command. A command is selected by changes under
+`cmd/<name>/`, so unrelated `cmd/` edits do not run its tests. Without the
+`CACHIX_AUTH_TOKEN` repository secret, it skips the upload and records that
+in the job summary.
 
 From the repository root,
 `nix build --accept-flake-config ./cmd/dsh-token-broker#default` uses the
