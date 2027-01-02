@@ -1,7 +1,7 @@
 ---
 name: git-workflow
-description: "Use for Git workflow in ghq repositories: clone, worktree branches, commit, push, and PR."
-version: 1.3.0
+description: "Use when doing Git work in any Git repository: cloning, worktree branches, commits, pushes, pull requests, merges, and cleanup."
+version: 1.4.0
 license: MIT
 metadata:
   tags: [git, ghq, worktree, workflow]
@@ -14,6 +14,11 @@ user's explicit instructions take precedence over this skill; otherwise adapt
 commands to the repository's own conventions while keeping the outcomes in
 "Invariants". If an instruction here makes you pause or conflicts with the
 user's request, name the instruction and why.
+
+Apply this workflow to every Git repository, regardless of where it lives or
+how it was cloned. On machines where this skill is enabled, the user's
+repositories are usually managed by `ghq`; treat `ghq` as the local convention
+for finding and cloning repositories, not as a precondition for this workflow.
 
 ## Invariants
 
@@ -38,8 +43,10 @@ user's request, name the instruction and why.
 
 ## Starting work
 
-Locate an existing repository before cloning or asking for its path. Search
-`ghq`'s full paths with a filter of your choice:
+Work in the repository the task is about. If you are already inside it, skip
+the search and create a worktree when the task changes files or commits. To
+locate an existing repository or clone one, search the user's `ghq` paths with
+a filter of your choice:
 
 ```bash
 ghq list --full-path | grep -i <search-term>
