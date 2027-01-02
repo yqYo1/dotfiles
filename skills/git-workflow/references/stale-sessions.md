@@ -10,9 +10,9 @@ gh pr view <N>
 git ls-remote origin refs/heads/<branch>
 ```
 
-If the PR is merged, do not push the old branch: pushing to a deleted branch
-silently recreates it and reports `* [new branch]`. Start new work in a new
-worktree from the updated default branch:
+If the PR is merged, start new work in a new worktree from the updated default
+branch rather than pushing the old branch; pushing to a deleted branch silently
+recreates it and reports `* [new branch]`:
 
 ```bash
 git fetch origin

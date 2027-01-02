@@ -47,8 +47,8 @@ Remove:
 - Merged branches you or a subagent created
 - Temporary worktrees created for experiments
 
-Leave alone branches you did not create, even when they have no open PR or look
-unused; ask the user before removing them.
+Ask the user before removing branches you did not create, even when they have
+no open PR or look unused.
 
 ## Finished worktrees
 
@@ -68,7 +68,7 @@ experiments, or abandoned temporary work. Keep the current active worktree,
 worktrees with open PRs, worktrees the user requested, and the user's main
 working branch. Ask before removing a worktree you did not create.
 
-Cleanup covers worktrees and branches. Leave the root checkout's `.agent-notes/`
-in place; do not run `git clean -fdx` in the root, because it would delete the
-ignored notes. Notes written inside a worktree are removed with the worktree, so
-keep them in the root checkout.
+Cleanup covers worktrees and branches. Keep the root checkout's `.agent-notes/`
+in place; `git clean -fdx` in the root would delete the ignored notes. Notes
+written inside a worktree are removed with the worktree, so keep them in the
+root checkout.

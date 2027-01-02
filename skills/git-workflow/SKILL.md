@@ -10,25 +10,28 @@ metadata:
 # Git Workflow
 
 Keep the root checkout clean and put all work on a branch in a worktree. The
-workflow below is the default; adapt commands to the repository's own
-conventions while keeping the outcomes in "Invariants".
+user's explicit instructions take precedence over this skill; otherwise adapt
+commands to the repository's own conventions while keeping the outcomes in
+"Invariants". If an instruction here makes you pause or conflicts with the
+user's request, name the instruction and why.
 
 ## Invariants
 
 - Each repository's root checkout mirrors the remote default branch: pull only.
-  Do not commit, push, or leave tracked changes there; ignored local scratch
-  such as `.agent-notes/` is outside the mirror (see "Agent notes").
+  Keep commits and tracked changes in worktrees; ignored local scratch such as
+  `.agent-notes/` is outside the mirror (see "Agent notes").
 - All versioned file changes and commits happen on a branch in a worktree. New
-  worktrees use `.worktree/<branch-dir>/`; existing checkouts may live
-  elsewhere, so `git worktree list` is authoritative. Start a new branch in a
-  new worktree rather than switching branches; a worktree stays on its branch.
+  worktrees use `.worktree/<branch-dir>/`; create new worktrees there. Existing
+  checkouts may live elsewhere, so `git worktree list` is authoritative. Start a
+  new branch in a new worktree rather than switching branches; a worktree stays
+  on its branch.
 - Merge only a pull request (PR) or merge request (MR) that the user explicitly
   authorized. A request to implement, push, or open a PR is not merge
   permission; passing checks and review approval are not either. One merge does
   not authorize another.
 - Commit identity and signing come from the global Git config (`~/.gitconfig`
-  or `~/.config/git/config`). Leave local `.git/config` alone; a local
-  `user.name` or `user.email` overrides it and misattributes commits.
+  or `~/.config/git/config`). Keep them there; a local `user.name` or
+  `user.email` overrides them and misattributes commits.
 - Commit and push at natural work boundaries without waiting for a reminder.
   The user treats this as part of the work, not a separate permission.
 
@@ -42,9 +45,10 @@ ghq list --full-path | grep -i <search-term>
 ```
 
 Run the read-only search immediately, without asking for confirmation; select
-the intended repository if several match. If nothing matches, clone with
-`ghq get <repo>` (use `~/.nix-profile/bin/ghq` if `ghq` is not on `PATH`). If
-the intended repository is still unclear, ask for the missing context.
+the intended repository if several match and use its full path. If nothing
+matches, clone with `ghq get <repo>` (use `~/.nix-profile/bin/ghq` if `ghq` is
+not on `PATH`). If the intended repository is still unclear, ask for the
+missing context.
 
 Create a worktree from the current remote default branch:
 
@@ -54,8 +58,7 @@ git worktree add -b <branch> .worktree/<branch-dir> origin/main
 ```
 
 Use the branch name in `<branch>`; the worktree directory is conventionally the
-hyphenated form (branch `refactor/rust-core` →
-`.worktree/refactor-rust-core/`).
+hyphenated form (branch `refactor/rust-core` → `.worktree/refactor-rust-core/`).
 Replace `origin/main` with the repository's default branch when it differs.
 Existing worktrees may be under another directory such as
 `.agents/worktrees/`; `git worktree list` shows the actual path before you
@@ -66,9 +69,11 @@ own worktree.
 
 ## Committing and pushing
 
-Commit at natural boundaries: after a self-contained fix or review item, after
-a related set of patches, before switching tasks, and before ending the session.
-Leaving a sequence of patches uncommitted is the failure this rule prevents.
+Commit and push at natural work boundaries: when a task is complete, after a
+self-contained fix or review item, after a related set of patches, after a
+significant change set or phase transition, before switching tasks, and before
+ending the session. Leaving a sequence of patches uncommitted is the failure
+this rule prevents.
 
 - Commit messages, PR titles, and PR bodies default to English unless the user
   asks for another language or the repository's contribution docs or history
@@ -88,15 +93,18 @@ Leaving a sequence of patches uncommitted is the failure this rule prevents.
 For PRs in your own repositories, target `your-username/<repo>` and push over
 SSH (an SSH remote such as `git@github.com:your-username/...`; the global config
 also maps HTTPS GitHub URLs to SSH via `pushInsteadOf`). Open the PR and report
-the link and check status.
+the link and check status; opening it does not need separate permission.
+Complete the workflow through commit, push, and opening the PR; only the merge
+waits for authorization.
 
 Merge only after the user authorizes that specific PR and the repository's
 required checks and review requirements are satisfied. If permission is
-missing or unclear, leave the PR open, report its status, and ask for that
-authorization; leave auto-merge, merge queues, and delegated merges unused
-until it exists. After the merge, sync the root checkout with
-`git pull origin <default-branch>` (for example `git pull origin main`) and
-remove the finished worktree and branch (see [cleanup](references/cleanup.md)).
+missing or unclear, leave the PR open, report its status, ask for that
+authorization, and continue unrelated work; use auto-merge, merge queues, or
+delegated merges only after that authorization. After confirming the merge,
+sync the root checkout with `git pull origin <default-branch>` (for example
+`git pull origin main`) and remove the finished worktree and branch (see
+[cleanup](references/cleanup.md)).
 
 ## Agent notes
 
@@ -114,8 +122,8 @@ Use `.agent-notes/` for information that should not be committed:
 - environment-specific facts about this machine or setup;
 - personal development-style instructions that only the user's own agents need,
   not other contributors' coding agents;
-- future plans, implementation ideas, and problems expected later; a public
-  repository is not the same as open development;
+- future plans, implementation ideas, and problems expected later (a public
+  repository is not the same as open development);
 - transient issues and other short-lived information.
 
 Keep committed material in the repository: durable conventions, operation
@@ -125,21 +133,21 @@ line costs tokens for every agent. Keep it lean by moving personal-style or
 transient instructions to `.agent-notes/` instead of `AGENTS.md`. Follow the
 repository's `AGENTS.md` for its note destinations and rules; the common
 default is `.agent-notes/problems.md` for transient issues and known problems.
-Record a transient issue when you find it and remove the entry once it is
-resolved.
+Record a transient issue when you find it, keep entries active-only, and remove
+an entry once it is resolved.
 
-If `.agent-notes/` is absent, read tracked documentation, issues, and workflow
-files for project context; its absence does not block work. When you have
-non-committable information to record, create `.agent-notes/` and write it
+If `.agent-notes/` is absent, use tracked documentation, issues, and workflow
+files when you need project context; its absence does not block work. When you
+have non-committable information to record, create `.agent-notes/` and write it
 there rather than committing it or putting it in `AGENTS.md`.
 
 Keep notes in the repository's root checkout unless its `AGENTS.md` says
 otherwise: the root's `.agent-notes/` is shared by every branch and survives
 worktree cleanup, while notes inside a worktree are removed with it. This
-scratch is the exception to the root's pull-only rule, but it never belongs in
-Git history: leave it untracked and unstaged, and check `git status` before
-staging so notes never appear in a commit. During cleanup, leave the root's
-notes in place and avoid `git clean -fdx` in the root, which would delete them.
+scratch is the exception to the root's pull-only rule. Keep it out of Git
+history: leave it untracked and unstaged, and check `git status` before staging
+so notes never appear in a commit. During cleanup, keep the root's notes in
+place; `git clean -fdx` in the root would delete them.
 
 ## References
 

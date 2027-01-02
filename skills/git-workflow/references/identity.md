@@ -6,7 +6,7 @@ overrides it and can author commits under another identity (for example
 a project-specific identity instead of the user's GitHub account).
 
 Commit signing comes from the same global config (`commit.gpgsign = true` in
-this environment). Do not disable it locally.
+this environment). Keep it enabled.
 
 Before committing in a worktree, check the effective identity:
 
@@ -23,9 +23,10 @@ git config --local --unset user.name 2>/dev/null || true
 git config --local --unset user.email 2>/dev/null || true
 ```
 
-Leave local `.git/config` alone for identity and preferences.
-Repository-specific technical needs (hooks, worktree-specific paths) are the
-only reason to set a local value.
+Keep local `.git/config` for repository-specific technical needs (hooks,
+worktree-specific paths); identity and preferences come from the global config.
+Before setting a local value, confirm it is a repository-specific technical
+need.
 
 ## Wrong commit author
 
