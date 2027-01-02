@@ -1,6 +1,6 @@
 ---
 name: dsh-config
-description: "Use when changing DeepSeek Harness (DSH) settings, providers, models, profiles, or the Web service, or when asked how to configure DSH. For DSH plugin development, use `dsh-plugin-development`."
+description: "Use when changing DeepSeek Harness (DSH) settings, providers, models, profiles, or the Web service, or when asked how to configure DSH."
 version: 1.1.0
 license: MIT
 metadata:
